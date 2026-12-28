@@ -3,6 +3,15 @@
 桌面布局备份/
 GitHubHosts/hosts_backup/
 
+# 个人运行数据（快照 / 默认分组 / 冻结分组与清单）
+桌面布局快照/
+冻结Profiles/
+冻结清单/
+learned_plan.json
+
+# 内置便携 Python（体积大，不随源码发布；完整整合包另附）
+lib/python/
+
 # 临时文件
 *.tmp
 *.log

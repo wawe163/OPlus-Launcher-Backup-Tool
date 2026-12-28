@@ -1,0 +1,694 @@
+// weiwei牛 手机助手 —— KSU WebUI 前端（冻结 / 备份 / 恢复）
+import { exec, pm, io, toast } from 'kernelsu';
+
+// ---------- 常量 ----------
+const MOD_DIR = '/data/adb/modules/weiwei.froze';
+const BK_ROOT = '/data/adb/wf-backup';
+const GUARD = ['com.oplus.appdetail', 'com.coloros.phonemanager', 'com.oplus.phonemanagerlite'];
+const SYSTEM_RE = /^(android|com\.android|com\.oplus|com\.oppo|com\.coloros|com\.heytap|com\.realme|oplus\.|cn\.coloros)/;
+
+// ---------- 分级规则（与 PC 端一致） ----------
+const CRITICAL = /systemui|launcher|\.home$|callservice|incallui|dialer|telecom|telephony|carrierdefault|mms|messaging|sms|blockednumber|providers.contacts|contactspicker|bluetooth|inputmethod|keyboard|keychain|credential|account|unlock|fingerprint|faceunlock|keyguard|security|cardigitalkey|framework|overlay|packageinstaller|certinstaller|externalstorage|location.fused|location.provider|providers.settings|devicepolicy|appops|permission|providers\.|core|sim|esim/i;
+const CAUTION = /wallpaper|themestore|theme|font|calendar|clock|alarm|note|calculator|compass|weather|translate|gallery|camera|audio|music|video|sound|recorder|backup|cloud|browser|email|bookmark|provision|setupwizard|widget|tips|feedback|gamecenter|game|search|assistant|voice|share|health|wallet|transport|navigation|store|market|scan|record|demo|heytap|oppo|coloros|oplus/i;
+
+function tierOf(pkg, isSystem) {
+  if (CRITICAL.test(pkg)) return 'critical';
+  if (!isSystem) return 'safe';
+  return 'caution';
+}
+const TIER_TEXT = { safe: '可安全冻', caution: '谨慎', critical: '勿冻' };
+
+// ---------- 知名应用中文用途说明（离线兜底） ----------
+const DESC = {
+  'com.tencent.mm': '即时通讯（微信）',
+  'com.tencent.mobileqq': '即时通讯（QQ）',
+  'com.alibaba.android.rimet': '企业办公沟通（钉钉）',
+  'org.telegram.messenger': '即时通讯（Telegram）',
+  'com.weico.international': '微博国际版',
+  'com.baidu.tieba': '贴吧社区',
+  'com.douban.frodo': '豆瓣社区/书影音',
+  'com.max.xiaoheihe': '小黑盒游戏社区',
+  'tv.danmaku.bili': '弹幕视频（哔哩哔哩）',
+  'com.ss.android.ugc.aweme': '短视频（抖音）',
+  'com.ss.android.article.video': '短视频（西瓜视频）',
+  'com.youku.phone': '长视频（优酷）',
+  'com.netflix.mediaclient': '流媒体（Netflix）',
+  'com.netease.cloudmusic': '音乐（网易云音乐）',
+  'cn.kuwo.player': '音乐（酷我）',
+  'com.heytap.music': '音乐（欢太）',
+  'com.salt.music': '音乐（汽水）',
+  'com.taobao.taobao': '网购（淘宝）',
+  'com.tmall.wireless': '网购（天猫）',
+  'com.taobao.idlefish': '二手交易（闲鱼）',
+  'com.jingdong.app.mall': '网购（京东）',
+  'com.xunmeng.pinduoduo': '网购（拼多多）',
+  'com.sankuai.meituan': '外卖/生活服务（美团）',
+  'com.smzdm.client.android': '消费比价（什么值得买）',
+  'com.autonavi.minimap': '导航地图（高德）',
+  'com.tongcheng.android': '出行预订（同程）',
+  'com.cubic.autohome': '汽车资讯（汽车之家）',
+  'com.yiche.autoeasy': '汽车资讯（易车）',
+  'com.ss.android.auto': '汽车资讯（懂车帝）',
+  'com.eg.android.AlipayGphone': '支付（支付宝）',
+  'com.unionpay': '支付（云闪付）',
+  'com.icbc': '手机银行（工商银行）',
+  'com.ccb.longjiLife': '生活金融（建行生活）',
+  'com.chinamworld.bocmbci': '手机银行（中国银行）',
+  'com.mybank.android.phone': '手机银行（网商银行）',
+  'com.yitong.mbank.psbc': '手机银行（邮储银行）',
+  'com.ecitic.bank.mobile': '手机银行（中信银行）',
+  'com.gf.client': '手机银行（广发银行）',
+  'cn.gov.pbc.dcep': '数字人民币',
+  'com.sgcc.wsgw.cn': '电费缴费（网上国网）',
+  'org.legado.app.release': '开源阅读（Legado）',
+  'com.duolingo': '外语学习（多邻国）',
+  'com.deepseek.chat': 'AI 对话（DeepSeek）',
+  'com.moonshot.kimichat': 'AI 对话（Kimi）',
+  'com.aliyun.tongyi': 'AI 助手（通义）',
+  'com.tencent.hunyuan.app.chat': 'AI 对话（腾讯元宝）',
+  'com.zhipuai.qingyan': 'AI 对话（智谱清言）',
+  'com.iflytek.spark': 'AI 助手（讯飞星火）',
+  'cn.wps.moffice_eng': '办公（WPS）',
+  'com.android.chrome': '浏览器（Chrome）',
+  'com.microsoft.emmx': '浏览器（Edge）',
+  'com.tencent.mtt': '浏览器（QQ 浏览器）',
+  'com.quark.browser': '浏览器（夸克）',
+  'mark.via': '轻量浏览器（Via）',
+  'com.baidu.netdisk': '网盘（百度网盘）',
+  'com.xunlei.downloadprovider': '下载工具（迅雷）',
+  'org.localsend.localsend_app': '局域网互传（LocalSend）',
+  'com.coolapk.market': '应用市场（酷安）',
+  'com.taptap': '游戏社区/市场（TapTap）',
+  'com.valvesoftware.android.steam.community': '游戏平台（Steam）',
+  'bin.mt.plus': '文件/修改包管理（MT 管理器）',
+  'me.shizuku.privileged.api': '免 Root 权限服务（Shizuku）',
+  'org.lsposed.manager': 'Xposed 框架（LSPosed）',
+  'me.weishu.kernelsu': 'Root 管理（KernelSU）',
+  'com.v2ray.ang': '代理（v2rayNG）',
+  'com.github.kr328.clash': '代理（Clash）',
+  'org.getlantern.lantern': '代理（Lantern）',
+  'com.keramidas.TitaniumBackup': '应用备份（钛备份）',
+  'org.swiftapps.swiftbackup': '应用备份（Swift Backup）',
+  'me.piebridge.brevent': '应用自启管控（黑域）',
+  'com.estrongs.android.pop': '文件管理（ES）',
+  'com.speedsoftware.rootexplorer': '文件管理（RE）',
+  'com.absinthe.libchecker': '应用信息查看（LibCheck）',
+  'com.aefyr.sai': 'Split APK 安装器（SAI）',
+  'com.finalwire.aida64': '硬件检测（AIDA64）',
+  'li.songe.gkd': '自动点击（GKD）',
+  'com.netease.uu': '游戏加速（UU）',
+  'com.google.android.youtube': '视频（YouTube）',
+  'com.mxtech.videoplayer.ad': '播放器（MX Player）',
+  'com.moji.mjweather': '墨迹天气',
+  'com.xiachufang': '美食菜谱（下厨房）'
+};
+
+function descOf(pkg, isSystem) {
+  if (DESC[pkg]) return DESC[pkg];
+  if (/camera|gallery|photo|album/.test(pkg)) return '相机/相册';
+  if (/music|audio|sound/.test(pkg)) return '音乐/音频';
+  if (/video|player|tv|movie/.test(pkg)) return '视频/播放';
+  if (/browser|webview|search/.test(pkg)) return '浏览器/搜索';
+  if (/bank|pay|wallet|fund|insurance/.test(pkg)) return '金融/支付';
+  if (/shop|mall|taobao|jd|pdd|buy/.test(pkg)) return '购物';
+  if (/game|emu/.test(pkg)) return '游戏/模拟器';
+  if (/health|fit|sports/.test(pkg)) return '健康运动';
+  if (/settings|config/.test(pkg)) return '系统设置';
+  return isSystem ? '系统组件' : '第三方应用';
+}
+
+// ---------- 工具 ----------
+let apps = [];
+let backupApps = [];
+let restoreApps = [];
+let keyword = '';
+let backupKeyword = '';
+let sortMode = 'timeDesc';
+let currentStamp = '';
+
+const $ = (id) => document.getElementById(id);
+
+function log(msg) {
+  const el = $('log');
+  el.textContent += msg + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function colorHash(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return `hsl(${h % 360}, 55%, 55%)`;
+}
+
+async function sh(cmd) {
+  try { const r = await exec(cmd); return (r && r.stdout) || ''; }
+  catch (e) { return ''; }
+}
+
+function stampNow() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function makeIcon(pkg, label) {
+  const icon = document.createElement('div');
+  icon.className = 'icon';
+  const img = document.createElement('img');
+  img.src = 'ksu://icon/' + pkg;
+  img.onerror = () => {
+    if (icon.contains(img)) icon.removeChild(img);
+    icon.textContent = (label || pkg).slice(0, 1).toUpperCase();
+    icon.style.background = colorHash(pkg);
+  };
+  icon.appendChild(img);
+  return icon;
+}
+
+function checkedIn(ulId) {
+  return [...document.querySelectorAll(`${ulId} input[type=checkbox]:checked`)].map((c) => c.dataset.pkg);
+}
+
+// ---------- 全量 dumpsys package 解析（一次读取，安装时间 / 版本号 / 版本名 共用缓存） ----------
+let dumpMetaCache = null;
+async function loadDumpMeta() {
+  if (dumpMetaCache) return dumpMetaCache;
+  const map = {};
+  const out = await sh('dumpsys package');
+  if (out) {
+    const parts = out.split(/(?=^\s*Package \[)/m);
+    for (const b of parts) {
+      const m = b.match(/^\s*Package \[([^\]]+)\]/);
+      if (!m) continue;
+      const t = b.match(/firstInstallTime=([0-9]{4}-[0-9]{2}-[0-9]{2})/);
+      const vc = b.match(/versionCode=(\d+)/);
+      const vn = b.match(/versionName=([^\s]+)/);
+      map[m[1]] = { time: t ? t[1] : '', vc: vc ? parseInt(vc[1], 10) : null, vn: vn ? vn[1] : '' };
+    }
+  }
+  dumpMetaCache = map;
+  return map;
+}
+
+async function loadInstallTimes() {
+  const meta = await loadDumpMeta();
+  const map = {};
+  for (const k in meta) { if (meta[k].time) map[k] = meta[k].time; }
+  return map;
+}
+
+// ---------- 读取全量应用（冻结 / 备份共用元信息，结果缓存一次） ----------
+let allAppsCache = null;
+async function readAllApps() {
+  if (allAppsCache) return allAppsCache.map((a) => ({ ...a }));
+  let pkgs = [];
+  if (pm && typeof pm.listPackages === 'function') {
+    try { pkgs = pm.listPackages('all') || []; } catch (e) { pkgs = []; }
+  }
+  if (!pkgs.length) {
+    const out = await sh('pm list packages -u');
+    pkgs = out.split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean);
+  }
+
+  const info = {};
+  if (pm && typeof pm.getPackagesInfo === 'function') {
+    try {
+      const infos = pm.getPackagesInfo(pkgs) || [];
+      infos.forEach((i) => { if (i && i.packageName) info[i.packageName] = { label: i.appLabel || '', isSystem: !!i.isSystem, versionName: i.versionName || '' }; });
+    } catch (e) { }
+  }
+
+  let sysSet = new Set();
+  if (Object.keys(info).length < pkgs.length) {
+    const so = await sh('pm list packages -s -u');
+    so.split(/\r?\n/).forEach((s) => { const p = s.replace('package:', '').trim(); if (p) sysSet.add(p); });
+  }
+
+  const times = await loadInstallTimes();
+  const dout = await sh('pm list packages -d');
+  const disabled = new Set(dout.split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean));
+
+  const result = pkgs.map((p) => {
+    const inf = info[p] || {};
+    const isSystem = inf.isSystem != null ? inf.isSystem : sysSet.has(p);
+    let label = inf.label || '';
+    if (!label) label = p.split('.').pop();
+    return {
+      pkg: p, label, isSystem,
+      versionName: inf.versionName || '',
+      installTime: times[p] || '',
+      tier: tierOf(p, isSystem),
+      state: disabled.has(p) ? 'disabled' : 'enabled'
+    };
+  });
+  allAppsCache = result;
+  return result;
+}
+
+// ================= 冻结管理 =================
+function sortApps(list) {
+  const arr = [...list];
+  if (sortMode === 'timeDesc') arr.sort((a, b) => (b.installTime || '').localeCompare(a.installTime || ''));
+  else if (sortMode === 'timeAsc') arr.sort((a, b) => (a.installTime || '').localeCompare(b.installTime || ''));
+  else arr.sort((a, b) => a.label.localeCompare(b.label, 'zh'));
+  return arr;
+}
+
+function renderFreeze() {
+  const ul = $('freezeList');
+  ul.innerHTML = '';
+  const kw = keyword.trim().toLowerCase();
+  const list = sortApps(apps.filter((a) => !kw || a.pkg.toLowerCase().includes(kw) || a.label.toLowerCase().includes(kw)));
+  const frag = document.createDocumentFragment();
+  list.forEach((a) => {
+    const li = document.createElement('li');
+    li.className = 'app-item' + (a.state === 'disabled' ? ' disabled-item' : '');
+    const critical = a.tier === 'critical';
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.dataset.pkg = a.pkg; cb.disabled = critical;
+
+    const mid = document.createElement('div');
+    mid.className = 'mid';
+    mid.innerHTML = `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div><div class="desc">${esc(descOf(a.pkg, a.isSystem))}</div>`;
+
+    const badges = document.createElement('div');
+    badges.className = 'badges';
+    badges.innerHTML = `<span class="tag ${a.tier}">${TIER_TEXT[a.tier]}</span><span class="state">${a.state === 'disabled' ? '已冻结' : '启用'}</span><span class="time">${esc(a.installTime || '—')}</span>`;
+
+    li.append(cb, makeIcon(a.pkg, a.label), mid, badges);
+    frag.appendChild(li);
+  });
+  ul.appendChild(frag);
+}
+
+function refreshFreezeStats() {
+  const c = { safe: 0, caution: 0, critical: 0 };
+  apps.forEach((a) => c[a.tier]++);
+  $('statsFreeze').textContent = `共 ${apps.length} 个 · 可安全冻 ${c.safe} · 谨慎 ${c.caution} · 勿冻 ${c.critical}`;
+}
+
+async function loadApps() {
+  $('statsFreeze').textContent = '正在读取应用列表…';
+  allAppsCache = null; dumpMetaCache = null; installedMetaCache = null;
+  apps = await readAllApps();
+  renderFreeze();
+  refreshFreezeStats();
+  log(`已加载 ${apps.length} 个应用`);
+}
+
+function applyLocalState(pkgs, state) {
+  apps.forEach((a) => { if (pkgs.includes(a.pkg)) a.state = state; });
+  renderFreeze();
+}
+
+async function apply(action) {
+  const sel = checkedIn('#freezeList');
+  if (!sel.length) { toast('请先勾选应用'); return; }
+  const cmd = action === 'disable' ? 'pm disable-user --user 0' : 'pm enable';
+  const actText = action === 'disable' ? '冻结' : '解冻';
+  // 一次 shell 循环批量执行（旧版逐个 exec，桥接往返 N 次很慢）
+  const out = await sh(`for p in ${sel.join(' ')}; do printf '%s\\t' "$p"; ${cmd} "$p" 2>&1 | tr '\\n' ' '; echo; done`);
+  (out || '').split(/\r?\n/).forEach((line) => {
+    const s = line.trim(); if (!s) return;
+    const i = s.indexOf('\t');
+    const p = i > 0 ? s.slice(0, i) : s;
+    const msg = i > 0 ? s.slice(i + 1).trim() : '';
+    log(`${actText} ${p}: ${msg || 'ok'}`);
+  });
+  toast(`${actText}完成 ${sel.length} 个`);
+  applyLocalState(sel, action === 'disable' ? 'disabled' : 'enabled');
+}
+
+// ---------- 分组 Profile ----------
+function getProfiles() { try { return JSON.parse(localStorage.getItem('wf_profiles') || '{}'); } catch (e) { return {}; } }
+function setProfiles(p) { localStorage.setItem('wf_profiles', JSON.stringify(p)); refreshCombo(); }
+function refreshCombo() {
+  const c = $('cmbProfile');
+  c.innerHTML = '';
+  Object.keys(getProfiles()).forEach((n) => {
+    const o = document.createElement('option');
+    o.value = n; o.textContent = n; c.appendChild(o);
+  });
+}
+
+function saveProfile() {
+  const sel = checkedIn('#freezeList');
+  if (!sel.length) { toast('请先勾选要存入分组的应用'); return; }
+  const ps = getProfiles();
+  const name = `分组${Object.keys(ps).length + 1}`;
+  ps[name] = sel;
+  setProfiles(ps);
+  toast(`已保存分组「${name}」（${sel.length} 个）`);
+  log(`保存分组 ${name}: ${sel.length} 个`);
+}
+
+function loadProfile() {
+  const name = $('cmbProfile').value;
+  const ps = getProfiles();
+  if (!name || !ps[name]) { toast('请先选择分组'); return; }
+  const pkgs = ps[name];
+  document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => {
+    const a = apps.find((x) => x.pkg === cb.dataset.pkg);
+    cb.checked = !!(a && a.tier !== 'critical' && pkgs.includes(a.pkg));
+  });
+  toast(`已载入分组「${name}」`);
+}
+
+// ---------- 清单导出 / 导入 ----------
+async function exportList() {
+  if (!apps.length) { toast('请先刷新列表'); return; }
+  const dir = '/sdcard/weiwei-froze';
+  await sh(`mkdir -p ${dir}`);
+  const data = apps.filter((a) => a.tier !== 'critical').map((a) => ({ pkg: a.pkg, name: a.label, tier: a.tier, isSystem: a.isSystem, desc: descOf(a.pkg, a.isSystem) }));
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const json = JSON.stringify({ tool: 'weiwei牛 冻结清单', exported: new Date().toLocaleString(), packages: data }, null, 2);
+  const txt = data.map((e) => `${e.pkg}\t${e.name}\t${e.tier}\t${e.desc}`).join('\n');
+  const b64j = btoa(unescape(encodeURIComponent(json)));
+  const b64t = btoa(unescape(encodeURIComponent(txt)));
+  await sh(`echo '${b64j}' | base64 -d > ${dir}/freeze-${stamp}.json`);
+  await sh(`echo '${b64t}' | base64 -d > ${dir}/freeze-${stamp}.txt`);
+  toast(`清单已导出到 ${dir}`);
+  log(`导出清单 ${data.length} 个 -> ${dir}`);
+}
+
+async function importList() {
+  if (!apps.length) { toast('请先刷新列表'); return; }
+  const out = await sh('cat /sdcard/weiwei-froze/import.txt 2>/dev/null');
+  let pkgs = [];
+  if (out.trim().startsWith('{')) {
+    try { const j = JSON.parse(out); pkgs = (j.packages || []).map((x) => x.pkg || x); } catch (e) { }
+  } else {
+    pkgs = out.split(/\r?\n/).map((s) => s.trim()).filter((x) => x && !x.startsWith('#'));
+  }
+  if (!pkgs.length) { toast('未识别到包名，请把清单放到 /sdcard/weiwei-froze/import.txt'); return; }
+  document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => {
+    const a = apps.find((x) => x.pkg === cb.dataset.pkg);
+    cb.checked = !!(a && a.tier !== 'critical' && pkgs.includes(a.pkg));
+  });
+  toast(`导入 ${pkgs.length} 个包，已匹配勾选`);
+  log(`导入清单 ${pkgs.length} 个包`);
+}
+
+// ================= 应用备份 =================
+function renderBackup() {
+  const ul = $('backupList');
+  ul.innerHTML = '';
+  const withSys = $('chkBackupSystem').checked;
+  const kw = backupKeyword.trim().toLowerCase();
+  const list = backupApps.filter((a) =>
+    (withSys || !a.isSystem) &&
+    (!kw || a.pkg.toLowerCase().includes(kw) || a.label.toLowerCase().includes(kw))
+  );
+  const frag = document.createDocumentFragment();
+  list.forEach((a) => {
+    const li = document.createElement('li');
+    li.className = 'app-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.dataset.pkg = a.pkg;
+    const mid = document.createElement('div');
+    mid.className = 'mid';
+    mid.innerHTML = `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div><div class="desc">${esc(descOf(a.pkg, a.isSystem))}</div>`;
+    const badges = document.createElement('div');
+    badges.className = 'badges';
+    badges.innerHTML = `<span class="state">${esc(a.versionName || '')}</span><span class="time">${esc(a.installTime || '—')}</span>`;
+    li.append(cb, makeIcon(a.pkg, a.label), mid, badges);
+    frag.appendChild(li);
+  });
+  ul.appendChild(frag);
+  $('statsBackup').textContent = `已选 ${checkedIn('#backupList').length} / ${list.length}`;
+}
+
+async function loadBackupApps() {
+  if (!backupApps.length) backupApps = await readAllApps();
+  renderBackup();
+}
+
+async function doBackup() {
+  const sel = checkedIn('#backupList');
+  if (!sel.length) { toast('请先勾选要备份的应用'); return; }
+  const stamp = stampNow();
+  currentStamp = stamp;
+  const env = [];
+  if ($('chkBkOnlyApk').checked) env.push('WF_NODATA=1');
+  if ($('chkBkNoCache').checked) env.push('WF_NOCACHE=1');
+  const envPrefix = env.length ? env.join(' ') + ' ' : '';
+  log(`开始备份 ${sel.length} 个 -> ${BK_ROOT}/${stamp}  [${$('chkBkOnlyApk').checked ? '只备APK' : ($('chkBkNoCache').checked ? '含数据·排除缓存' : '含全部数据')}]`);
+  toast(`备份中 ${sel.length} 个，请勿关闭页面`);
+  let ok = 0;
+  for (const p of sel) {
+    log(`备份 ${p} …`);
+    const out = await sh(`${envPrefix}sh ${MOD_DIR}/scripts/backup.sh ${stamp} ${p}`);
+    log((out || '').trim());
+    if (/^OK /.test((out || '').trim())) ok++;
+  }
+  log(`备份完成：成功 ${ok}/${sel.length}，目录 ${BK_ROOT}/${stamp}`);
+  toast(`备份完成 ${ok}/${sel.length}`);
+  await refreshBackupStamps();
+}
+
+$('chkBkOnlyApk').addEventListener('change', () => {
+  $('chkBkNoCache').disabled = $('chkBkOnlyApk').checked;
+});
+
+// ================= 应用恢复 =================
+async function refreshBackupStamps() {
+  const out = await sh(`ls -1 ${BK_ROOT} 2>/dev/null`);
+  const stamps = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const c = $('cmbBackupStamp');
+  c.innerHTML = '';
+  if (!stamps.length) {
+    const o = document.createElement('option'); o.value = ''; o.textContent = '（暂无备份）'; c.appendChild(o);
+    return;
+  }
+  stamps.forEach((s) => {
+    const o = document.createElement('option'); o.value = s; o.textContent = s; c.appendChild(o);
+  });
+}
+
+// 读取已装应用的版本号（复用 loadDumpMeta 的全量解析缓存，不再重复 dumpsys）
+let installedMetaCache = null;
+async function loadInstalledMeta() {
+  if (installedMetaCache) return installedMetaCache;
+  const meta = await loadDumpMeta();
+  const map = {};
+  for (const k in meta) map[k] = { vc: meta[k].vc, vn: meta[k].vn };
+  installedMetaCache = map;
+  return map;
+}
+
+const RESTORE_TEXT = { missing: '未安装', older: '备份更新', same: '同版本', newer: '现装更新', unknown: '已装' };
+const RESTORE_TAG = { missing: 'safe', older: 'caution', same: 'dim', newer: 'dim', unknown: 'dim' };
+
+// 三档恢复建议：未安装/备份更新 → 建议恢复；同版本/现装更新 → 无需恢复；已装版本未知 → 不建议
+function classifyRestore(meta) {
+  for (const a of restoreApps) {
+    const cur = meta[a.pkg];
+    a.curVc = cur ? cur.vc : null;
+    a.curVn = cur ? cur.vn : '';
+    if (!a.installed) { a.verdict = 'missing'; a.suggest = true; }
+    else if (cur == null || cur.vc == null) { a.verdict = 'unknown'; a.suggest = false; }
+    else if (cur.vc > (a.versionCode || 0)) { a.verdict = 'newer'; a.suggest = false; }
+    else if (cur.vc === (a.versionCode || 0)) { a.verdict = 'same'; a.suggest = false; }
+    else { a.verdict = 'older'; a.suggest = true; }
+    a.checked = a.suggest;
+  }
+}
+
+async function loadRestoreList() {
+  const stamp = $('cmbBackupStamp').value;
+  if (!stamp) { toast('暂无备份可恢复'); return; }
+  currentStamp = stamp;
+  const dirs = (await sh(`ls -1 ${BK_ROOT}/${stamp} 2>/dev/null`)).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+
+  // 已装集合（用于对比）
+  const instOut = await sh('pm list packages -u');
+  const installed = new Set(instOut.split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean));
+
+  // 已装应用的版本号（dumpsys 一次解析，带缓存）
+  const meta = await loadInstalledMeta();
+
+  // 已装应用的显示名（KSU 桥接可用时取真实名称）
+  const labels = {};
+  if (pm && typeof pm.getPackagesInfo === 'function') {
+    try {
+      const list = dirs.filter((d) => installed.has(d));
+      if (list.length) {
+        const infos = pm.getPackagesInfo(list) || [];
+        infos.forEach((i) => { if (i && i.packageName && i.appLabel) labels[i.packageName] = i.appLabel; });
+      }
+    } catch (e) { }
+  }
+
+  restoreApps = [];
+  // 一次 shell 读完全部 meta.json（旧版逐包 cat 要 N 次桥接往返，200+ 个包能省十几秒）
+  const rawMeta = await sh(`for d in ${BK_ROOT}/${stamp}/*/; do printf '%s\\t' "$(basename "$d")"; tr -d '\\n' < "$d/meta.json" 2>/dev/null; printf '\\n'; done`);
+  const metaMap = {};
+  (rawMeta || '').split(/\r?\n/).forEach((line) => {
+    const i = line.indexOf('\t');
+    if (i <= 0) return;
+    const p = line.slice(0, i); const mj = line.slice(i + 1).trim();
+    try { if (mj.startsWith('{')) metaMap[p] = JSON.parse(mj); } catch (e) { }
+  });
+  for (const d of dirs) {
+    const j = metaMap[d] || {};
+    const versionName = j.versionName || '';
+    const versionCode = parseInt(j.versionCode || '0', 10) || 0;
+    restoreApps.push({
+      pkg: d,
+      label: labels[d] || d.split('.').pop(),
+      versionName, versionCode,
+      installed: installed.has(d),
+      isSystem: SYSTEM_RE.test(d)
+    });
+  }
+  classifyRestore(meta);
+  renderRestore();
+  const c = { missing: 0, older: 0, same: 0, newer: 0, unknown: 0 };
+  restoreApps.forEach((a) => { c[a.verdict]++; });
+  log(`备份 ${stamp} 共 ${restoreApps.length} 个：未安装 ${c.missing} · 备份更新 ${c.older} · 同版本 ${c.same} · 现装更新 ${c.newer} · 已装未知 ${c.unknown}`);
+  log('已自动勾选「未安装」和「备份更新」，已是最新版的默认不勾。');
+}
+
+function renderRestore() {
+  const ul = $('restoreList');
+  ul.innerHTML = '';
+  const withSys = $('chkRestoreSystem').checked;
+  const list = restoreApps.filter((a) => withSys || !a.isSystem);
+  const frag = document.createDocumentFragment();
+  list.forEach((a) => {
+    const li = document.createElement('li');
+    li.className = 'app-item' + (a.verdict === 'newer' || a.verdict === 'same' || a.verdict === 'unknown' ? ' dim-item' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.dataset.pkg = a.pkg; cb.checked = !!a.checked;
+    const mid = document.createElement('div');
+    mid.className = 'mid';
+    mid.innerHTML = `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div><div class="desc">${esc(descOf(a.pkg, a.isSystem))}</div>`;
+    const badges = document.createElement('div');
+    badges.className = 'badges';
+    const tag = `<span class="tag ${RESTORE_TAG[a.verdict]}">${RESTORE_TEXT[a.verdict]}</span>`;
+    const bk = a.versionName || ('VC ' + a.versionCode);
+    const cur = a.installed ? (a.curVn || (a.curVc != null ? 'VC ' + a.curVc : '已装')) : '—';
+    badges.innerHTML = `${tag}<span class="state">备份 ${esc(bk)}</span><span class="time">现装 ${esc(cur)}</span>`;
+    li.append(cb, makeIcon(a.pkg, a.label), mid, badges);
+    frag.appendChild(li);
+  });
+  ul.appendChild(frag);
+  updateRestoreStats();
+}
+
+function restoreCounts() {
+  const c = { missing: 0, older: 0, same: 0, newer: 0, unknown: 0 };
+  restoreApps.forEach((a) => { c[a.verdict]++; });
+  return c;
+}
+
+function updateRestoreStats() {
+  const withSys = $('chkRestoreSystem').checked;
+  const list = restoreApps.filter((a) => withSys || !a.isSystem);
+  const c = restoreCounts();
+  $('statsRestore').textContent = `已选 ${checkedIn('#restoreList').length}/${list.length} · 未安装 ${c.missing} · 备份更新 ${c.older} · 同版本 ${c.same} · 现装更新 ${c.newer}`;
+}
+
+function pickRestore(mode) {
+  const cbs = [...document.querySelectorAll('#restoreList input[type=checkbox]')];
+  cbs.forEach((cb) => {
+    const a = restoreApps.find((x) => x.pkg === cb.dataset.pkg);
+    if (!a) { cb.checked = false; return; }
+    if (mode === 'missing') cb.checked = (a.verdict === 'missing');
+    else if (mode === 'older') cb.checked = (a.verdict === 'older');
+    else if (mode === 'all') cb.checked = true;
+    else cb.checked = false;
+    a.checked = cb.checked;
+  });
+  updateRestoreStats();
+}
+
+async function doRestore() {
+  const sel = checkedIn('#restoreList');
+  if (!sel.length) { toast('请先勾选要恢复的应用'); return; }
+  if (!currentStamp) { toast('请先读取备份'); return; }
+  log(`开始恢复 ${sel.length} 个 <- ${BK_ROOT}/${currentStamp}`);
+  // 临时禁用 ColorOS 安装校验 / 安全管家（一次 shell 批量执行）
+  await sh(`for g in ${GUARD.join(' ')}; do pm disable-user "$g" >/dev/null 2>&1; done`);
+  let ok = 0;
+  for (const p of sel) {
+    log(`恢复 ${p} …`);
+    const out = await sh(`sh ${MOD_DIR}/scripts/restore.sh ${currentStamp} ${p}`);
+    log((out || '').trim());
+    if (/^RESTORED /.test((out || '').trim())) ok++;
+  }
+  // 恢复管家
+  await sh(`for g in ${GUARD.join(' ')}; do pm enable "$g" >/dev/null 2>&1; done`);
+  log(`恢复完成：成功 ${ok}/${sel.length}`);
+  toast(`恢复完成 ${ok}/${sel.length}`);
+}
+
+// ================= 页签切换 =================
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach((p) => p.classList.add('hidden'));
+  $(`panel-${name}`).classList.remove('hidden');
+}
+
+// ---------- 事件绑定 ----------
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+
+$('btnRefresh').addEventListener('click', loadApps);
+$('btnDisable').addEventListener('click', () => apply('disable'));
+$('btnEnable').addEventListener('click', () => apply('enable'));
+$('btnSort').addEventListener('click', () => {
+  sortMode = sortMode === 'timeDesc' ? 'timeAsc' : sortMode === 'timeAsc' ? 'name' : 'timeDesc';
+  $('btnSort').textContent = sortMode === 'timeDesc' ? '排序：时间↓' : sortMode === 'timeAsc' ? '排序：时间↑' : '排序：名称';
+  renderFreeze();
+});
+$('btnSaveProfile').addEventListener('click', saveProfile);
+$('btnLoadProfile').addEventListener('click', loadProfile);
+$('btnExport').addEventListener('click', exportList);
+$('btnImport').addEventListener('click', importList);
+
+$('txtSearch').addEventListener('input', (e) => { keyword = e.target.value; renderFreeze(); });
+$('chkAll').addEventListener('change', (e) => {
+  document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => {
+    const a = apps.find((x) => x.pkg === cb.dataset.pkg);
+    if (a && a.tier !== 'critical') cb.checked = e.target.checked;
+  });
+});
+
+// 备份
+$('btnBackup').addEventListener('click', doBackup);
+$('txtBackupSearch').addEventListener('input', (e) => { backupKeyword = e.target.value; renderBackup(); });
+$('chkBackupSystem').addEventListener('change', renderBackup);
+$('chkBackupAll').addEventListener('change', (e) => {
+  document.querySelectorAll('#backupList input[type=checkbox]').forEach((cb) => { cb.checked = e.target.checked; });
+});
+
+// 恢复
+$('btnLoadBackup').addEventListener('click', loadRestoreList);
+$('btnRestore').addEventListener('click', doRestore);
+$('chkRestoreSystem').addEventListener('change', renderRestore);
+$('btnPickMissing').addEventListener('click', () => pickRestore('missing'));
+$('btnPickOlder').addEventListener('click', () => pickRestore('older'));
+$('btnPickAll').addEventListener('click', () => pickRestore('all'));
+$('btnPickNone').addEventListener('click', () => pickRestore('none'));
+$('restoreList').addEventListener('change', (e) => {
+  const cb = e.target;
+  if (cb && cb.type === 'checkbox' && cb.dataset.pkg) {
+    const a = restoreApps.find((x) => x.pkg === cb.dataset.pkg);
+    if (a) a.checked = cb.checked;
+  }
+  updateRestoreStats();
+});
+$('backupList').addEventListener('change', () => {
+  $('statsBackup').textContent = `已选 ${checkedIn('#backupList').length} / ${$('backupList').children.length}`;
+});
+
+// ---------- 启动 ----------
+refreshCombo();
+loadApps();
+loadBackupApps();
+refreshBackupStamps();

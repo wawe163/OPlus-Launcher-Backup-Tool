@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>weiwei牛 手机助手</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="title">weiwei牛 手机助手</div>
+    <button id="btnRefresh" class="btn primary">刷新</button>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="freeze">冻结管理</button>
+    <button class="tab" data-tab="backup">应用备份</button>
+    <button class="tab" data-tab="restore">应用恢复</button>
+  </nav>
+
+  <!-- 冻结管理 -->
+  <section id="panel-freeze" class="panel">
+    <div class="search-row">
+      <input id="txtSearch" type="text" placeholder="搜索名称 / 包名" autocomplete="off">
+      <label class="chk"><input type="checkbox" id="chkAll"> 全选</label>
+    </div>
+    <div class="toolbar">
+      <button id="btnDisable" class="btn danger">冻结勾选</button>
+      <button id="btnEnable" class="btn ok">解冻勾选</button>
+      <button id="btnSort" class="btn">排序：时间↓</button>
+      <button id="btnSaveProfile" class="btn">存分组</button>
+      <select id="cmbProfile" class="select"></select>
+      <button id="btnLoadProfile" class="btn">载入勾选</button>
+      <button id="btnExport" class="btn">导出清单</button>
+      <button id="btnImport" class="btn">导入清单</button>
+    </div>
+    <div id="statsFreeze" class="stats">正在加载…</div>
+    <ul id="freezeList" class="app-list"></ul>
+  </section>
+
+  <!-- 应用备份 -->
+  <section id="panel-backup" class="panel hidden">
+    <div class="search-row">
+      <input id="txtBackupSearch" type="text" placeholder="搜索名称 / 包名" autocomplete="off">
+      <label class="chk"><input type="checkbox" id="chkBackupSystem"> 含系统/厂商包</label>
+      <label class="chk"><input type="checkbox" id="chkBackupAll"> 全选</label>
+    </div>
+    <div class="toolbar">
+      <button id="btnBackup" class="btn primary">备份勾选</button>
+      <label class="chk"><input type="checkbox" id="chkBkOnlyApk"> 只备 APK</label>
+      <label class="chk"><input type="checkbox" id="chkBkNoCache" checked> 排除缓存</label>
+      <span id="statsBackup" class="stats-line"></span>
+    </div>
+    <ul id="backupList" class="app-list"></ul>
+  </section>
+
+  <!-- 应用恢复 -->
+  <section id="panel-restore" class="panel hidden">
+    <div class="search-row">
+      <select id="cmbBackupStamp" class="select grow"></select>
+      <button id="btnLoadBackup" class="btn">读取备份</button>
+      <label class="chk"><input type="checkbox" id="chkRestoreSystem"> 含系统/厂商包</label>
+    </div>
+    <div class="toolbar">
+      <button id="btnRestore" class="btn ok">恢复勾选</button>
+      <button id="btnPickMissing" class="btn">勾选未安装</button>
+      <button id="btnPickOlder" class="btn">勾选备份更新</button>
+      <button id="btnPickAll" class="btn">全选</button>
+      <button id="btnPickNone" class="btn">取消全选</button>
+      <span id="statsRestore" class="stats-line"></span>
+    </div>
+    <ul id="restoreList" class="app-list"></ul>
+  </section>
+
+  <div id="log" class="log"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

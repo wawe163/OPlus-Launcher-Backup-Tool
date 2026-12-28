@@ -1,105 +1,137 @@
-# OPlus Launcher Backup Tool（手机助手 · 备份 / 恢复 / 桌面整理）
+# 手机助手 · OPlus Root 应用备份 / 恢复 + 桌面分组整理
 
-面向 **OPPO / OnePlus（ColorOS / 氧 OS）** 带 Root 的安卓设备的 Windows 端小工具，复用 `adb + root` 完成应用备份/恢复，并可离线整理桌面图标分组。已在 Android 17 / ColorOS 17、KernelSU Root 环境上验证。
+面向 **OPPO / OnePlus（ColorOS / 氧 OS）带 Root 的安卓设备** 的双端工具：**Windows 桌面端** 负责批量备份 / 恢复与离线整理桌面分组，**手机端 KernelSU WebUI 模块（weiwei-froze）** 脱离电脑即可冻结应用、备份与恢复。已在 OnePlus 13T（Android 17 / ColorOS 17，KernelSU Root）上验证。
 
-> 本工具按 **GPL-3.0** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
+> 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-## 功能
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.1.3.zip`
 
-### 1. 应用备份（需 Root）
-- 勾选应用后导出安装包（base + splits），并打包三类私有数据：
-  - `user`：`/data/user/0/<包名>`（CE 内部私有数据）
-  - `user_de`：`/data/user_de/0/<包名>`（DE 私有数据）
-  - `data`：`/data/media/0/Android/data/<包名>`（外部私有数据）
-- 空目录自动跳过；每包写一份元信息 `!BackupInfo!<包名>.json`，归档 `<时间戳>-apk/data/user/user_de.tar.zst`。
+---
 
-### 2. 应用恢复（需 Root）
-- 选好备份目录后可点「**读取备份日志**」：纯本地扫描清单，列出每个应用的名称、包名、版本、安装包/私有数据大小，以及缺 APK / 缺数据、系统包等标记，并汇总总大小；不连手机、不改动备份。
-- 从备份目录一键全量恢复；安装走 `pm install-create/write/commit` 会话。
-- 现装版本 ≥ 备份版本则跳过安装；可选择是否恢复私有数据、是否包含系统/厂商包。
-- 恢复前临时禁用 ColorOS 安装校验/安全管家，结束后自动重新启用。
+## 一、功能概览
 
-### 3. 桌面整理（需 Root）
-- 读取桌面布局库 `launcher.db`，按包名规则把图标归入分类文件夹，先在本地生成预览库，确认后再写回手机。
-- 内置 18 个分类：社交、视频、购物、音乐、出行、阅读学习、金融、办公、摄影、网络加速、游戏、应用市场、文件下载、家电遥控、设备检测、日常工具、玩机调试、其他。
-- **文件夹之间按固定优先级排列**：社交、视频、购物、音乐、出行、阅读学习、金融、办公、摄影等高频类别在前，工具、玩机、其他在后（顺序集中在 `engine\Engine.ps1` 的 `$script:CategoryOrder`）。
-- **文件夹内应用按多维度综合分排序**：本机使用频次（启动次数 / 最近使用，来自 UsageStats）权重 0.6，内置流行度档位（近似下载量 / 用户量）权重 0.4，分数高的排在前面；分数相同时最近使用时间新的靠前，再同分保持原顺序。
-- 底部 Dock（拨号、信息、相机等）保持原位；根图标按 4×6 紧凑重排、压缩页数。
-- 支持主动备份当前桌面布局、从历史备份一键回滚。
+### PC 端（Windows · PowerShell WinForms）
 
-## 环境要求
+**1. 应用备份（需 Root）**
+- 逐包导出 base + splits 安装包，并打包三类私有数据：`user`（`/data/user/0/<包名>`）、`user_de`（`/data/user_de/0/<包名>`）、`data`（`/data/media/0/Android/data/<包名>`），归档为 `<时间戳>-<类型>.tar.zst`，元信息写入 `!BackupInfo!<包名>.json`（同包保留最近 3 份记录）。
+- **备份体积控制**：`只备份 APK（不备数据）`、`排除缓存（cache / code_cache / *.clog）`（默认勾选）。
+- **上次备份 / 份数**列：直接看出每个应用最近备份时间与已有份数。
+- 备份流程**不在 Windows 上解包**：手机端普通 tar → 电脑端 Python 流式重压成 `tar.zst`，中文 / emoji / 异常字符文件名原样保留，不会乱码或解压失败。
 
-- Windows 电脑，`adb` 已加入 PATH；PowerShell 5.1+（脚本兼容系统自带 5.1）。
-- 打包/解压 `.tar.zst` 需要本机 `tar`（bsdtar，支持 zstd）。
-- 手机：已开启 USB 调试、已获取 Root（KSU/Magisk 等），USB 连接并授权。
-- 桌面整理仅在 OPPO/OnePlus 桌面（`com.android.launcher`，库路径 `/data/user_de/0/com.android.launcher/databases/launcher.db`）上验证过；其他设备需自行调整桌面包名与数据路径。
+**2. 应用恢复（钛备份式对比清单）**
+- 「读取备份列表」：本地清单 + 手机现装版本对比，列出 **对比结论 / 应用 / 中文说明 / 包名 / 备份版本 / 现装版本 / 备份日期 / 大小**。
+- 结论分档：`未安装`、`备份更新`（默认勾选，建议恢复）、`同版本`、`现装更新`（默认不勾）、`备份缺APK`；支持批量勾选（勾选未安装 / 勾选备份更新 / 全选 / 取消全选）。
+- 多版本回滚：同一应用多份备份分行列出（新→旧），勾选互斥，可精确回滚旧版。
+- 会话式安装 APK（`pm install-create/write/commit`），现装版本 ≥ 备份版本则只还原数据；恢复前临时禁用并随后恢复 ColorOS 安装校验 / 安全管家。
+- 私有数据回写走「zst → tar.gz（电脑端只换壳不解包）→ 推到手机 → 手机端 tar 解包 → chown / restorecon」，中文文件名原样保留。
 
-## 使用
+**3. 桌面整理（需 Root）**
+- 读取 `launcher.db`（`/data/user_de/0/com.android.launcher/databases/launcher.db`），按规则生成分组方案，本地预览确认后再写回；写回前自动备份原库。
+- 内置 18 个分类文件夹，并按固定优先级排列：社交、视频、购物、音乐、出行、阅读学习、金融、办公、摄影 … 工具 / 玩机 / 其他在后。
+- 文件夹内按综合分排序：本机使用频次（UsageStats，权重 0.6）+ 内置流行度档位（近似下载量 / 用户量，权重 0.4）。
+- **位置快照 / 换机还原**：「学习当前布局」把每个应用 / 文件夹所在屏、格位、顺序存成与机型无关的快照；新机装好同款应用后可「按快照还原」摆回原位。
+- **默认分组归属**：「学习当前布局」只存快照、不改默认分组；确认后点「替换默认分组」才会把快照归属写进 `learned_plan.json`；「生成并预览分组」即按该归属与顺序摆放。
+- 支持手动备份桌面布局、从历史布局库一键回滚。
 
-1. 解压本目录到**纯英文、无空格**的本地路径。
+**4. 冻结管理（需 Root）**
+- 一次全量 `dumpsys package` 本地解析 800+ 应用（安装时间 / 名称），列出包名、名称、类型、分级、中文用途说明、安装时间、状态；支持按名称 / 包名搜索、按安装时间或名称排序。
+- 三档分级：`可安全冻`（绿）/ `谨慎`（橙）/ `勿冻`（红，禁选，全选自动跳过）。
+- 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
+- 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
+
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.1.3）
+
+不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
+
+- **冻结管理**：全量应用（系统 + 第三方）本地解析、原生图标、三档分级、搜索、安装时间排序、中文用途说明、批量冻结 / 解冻（一次 shell 批量执行）、分组 Profile、清单导入导出。
+- **应用备份**：APK + 三类私有数据 `.tar.gz`（手机无 zstd），落点 `/data/adb/wf-backup/<时间戳>/<包名>/`；工具栏 `只备 APK`、`排除缓存`（默认勾选）两个开关，tar 层级真正剔除 `cache/`、`code_cache/`、`*.clog`。
+- **应用恢复**：按备份时间戳读取，对比现装版本给出三档建议（`未安装`、`备份更新` 默认勾选；`同版本`、`现装更新` 置灰不勾），每行同时显示备份版本与现装版本；会话式安装 APK + 回写数据（force-stop → 解包 → chown → restorecon），开始前禁用、结束后恢复 ColorOS 校验 / 安全管家。
+- **性能**：一次全量 `dumpsys package` 解析并全局缓存复用（安装时间 + versionCode / versionName）；恢复页一次 shell 读完所有 `meta.json`；冻结 / 解冻与管家开关批量执行；列表 Fragment 渲染。
+
+---
+
+## 二、环境要求
+
+- Windows 10/11，`adb` 已加入 PATH；PowerShell 5.1 及以上（脚本兼容系统自带 5.1）。
+- **Python 3.9+**：桌面布局读写、使用统计解析、归档重压使用 `lib/` 下脚本；需要 `zstandard` 模块（`pip install zstandard`）。本仓库源码不含便携 Python（约 157 MB）；完整整合包内置 `lib\python\python.exe`，无需另装。
+- 打包 / 解压 `.tar.zst` 另需系统自带 `tar`（bsdtar，支持 zstd）——Windows 10 1803+ 自带。
+- 手机：已开启 USB 调试、已获取 Root（KernelSU / Magisk 等），USB 连接并授权。
+- 桌面整理仅在 OPPO / OnePlus 桌面（`com.android.launcher`）上验证过，其他设备需自行调整桌面包名与数据路径。
+
+## 三、使用
+
+### PC 端
+1. 下载本仓库源码（或完整整合包）到本地目录。
 2. 双击 **`启动助手.bat`**（自动绕过执行策略，优先 pwsh，回退系统 PowerShell）。
-   - 若被记事本打开：右键 bat → 以管理员身份运行；或在目录内执行
-     `pwsh -ExecutionPolicy Bypass -File .\PhoneAssistant.ps1`。
-3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。
+3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
-### 桌面整理流程
-1. 点「**生成并预览分组**」：读取当前桌面 → 生成分类方案 → 本地出预览库和各类数量（日志显示应用名 + 包名）。
-2. 核对日志里的分类结果；不满意可调整 `engine\Engine.ps1` 中的分类规则后重新生成。
-3. 点「**确认写回桌面**」：写回前自动备份原布局库，确认后写回并重启桌面进程。
-4. 若写回后桌面未刷新，再点一次「确认写回桌面」；异常时在下拉列表选历史备份「恢复备份布局」回滚。
+### 手机端 KSU 模块
+1. 把 `ksu-module/weiwei-froze-v1.1.3.zip` 传到手机。
+2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
+3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
-## 目录结构
+## 四、目录结构
 
 ```
-OPlus-Launcher-Backup-Tool\
-├─ 启动助手.bat            # 手机助手启动器
-├─ PhoneAssistant.ps1      # WinForms GUI 主程序（备份 / 恢复 / 桌面整理）
-├─ engine\
-│  └─ Engine.ps1           # 公共 / 备份 / 恢复 / 桌面分类引擎
-├─ lib\
-│  ├─ launcher_db.py       # 桌面布局库读写（sqlite）
-│  └─ usage_stats.py       # 使用统计 UsageStats 解析（频次 / 最近使用）
-├─ GitHubHosts\            # GitHub hosts 连接工具（独立小工具）
-│  ├─ 启动.bat
-│  └─ HostsTool.ps1        # 一键配置 / 恢复 hosts、刷新 DNS、连通测试
-├─ 备份\                   # 备份落点（运行后自动生成，不随源码发布）
-└─ 桌面布局备份\           # 桌面布局回滚副本（运行后自动生成，不随源码发布）
+├─ 启动助手.bat                  # PC 端启动器
+├─ PhoneAssistant.ps1            # WinForms GUI 主程序（备份 / 恢复 / 桌面整理 / 冻结管理）
+├─ engine/Engine.ps1             # 公共 / 备份 / 恢复 / 桌面分类 / 快照 / 冻结引擎
+├─ lib/
+│  ├─ launcher_db.py             # 桌面布局库读写（sqlite）
+│  ├─ usage_stats.py             # UsageStats 解析（使用频次 / 最近使用）
+│  └─ repack_tar.py              # tar 流重打包（tar → tar.zst / tar.zst → tar.gz，不解包）
+├─ ksu-module/weiwei-froze/      # 手机端 KSU WebUI 模块源码
+│  ├─ module.prop  customize.sh  service.sh
+│  ├─ scripts/backup.sh  scripts/restore.sh
+│  └─ webroot/index.html  style.css  app.js
+├─ ksu-module/weiwei-froze-v1.1.3.zip   # 手机端刷入包
+├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
+├─ 使用说明.md
+├─ LICENSE（GPL-3.0）
+└─ 运行后生成（.gitignore 忽略）：备份/、桌面布局备份/、桌面布局快照/、冻结Profiles/、冻结清单/、learned_plan.json
 ```
 
-## GitHub hosts 连接工具
+## 五、分类规则与排序
 
-`GitHubHosts\` 是一个独立的 Windows 小工具，用于在 GitHub 访问受 DNS 污染影响时快速切换 hosts：
+- 分类规则集中在 `engine/Engine.ps1` 的 `$script:CategoryRules`（按顺序优先命中，包名小写子串匹配，兜底「其他」）；文件夹优先级在 `$script:CategoryOrder`。
+- 文件夹内排序：本机使用频次（UsageStats，对数归一，权重 0.6）+ 内置流行度档位（`$script:PopularTop` 热门应用最高档 3 + 类别默认档位，权重 0.4）；综合分相同则最近使用时间新的靠前，再相同保持原顺序。
+- 下载量 / 用户量属于外部市场数据，工具离线运行不联网拉取，用内置表近似，可按需增删。
 
-- **一键配置 GitHub hosts**：先自动备份原 hosts，再写入本工具管理的 GitHub 段落（不改动其它条目）；
-- **一键恢复 hosts**：优先用最新备份整体还原，无备份时仅移除工具段落；
-- **刷新 DNS 缓存**、**测试 GitHub 连通**（显示各域名 HTTP 状态与耗时）；
-- 域名与 IP 可在界面文本框里自行增删；IP 为节点地址，失效后点「恢复」即可清掉。
+## 六、GitHub hosts 连接工具（独立小工具）
 
-> 写 hosts 需要管理员权限；若被拦截，右键 `启动.bat` →「以管理员身份运行」。hosts 只解决 DNS 指向问题，不替代线路代理；节点 IP 可能随时间失效。
+`GitHubHosts/` 用于 GitHub 访问受 DNS 污染影响时快速切换 hosts：一键备份并写入工具管理的 GitHub 段、一键恢复、刷新 DNS、测试各域名连通与耗时。写 hosts 需管理员权限；hosts 只解决 DNS 指向，不替代线路代理，节点 IP 可能失效。
 
-## 分类规则
+## 七、注意事项与免责
 
-分类规则集中在 `engine\Engine.ps1` 的 `$script:CategoryRules`，按顺序优先命中，包名小写子串匹配，兜底为「其他」。可按自己的应用增删关键词。
+- 备份 / 恢复私有数据、冻结、桌面整理均需 Root；未授权状态只能看到安装包。
+- 大应用（微信等）数据量大，备份时手机端先打普通 tar 再传到电脑重压，期间勿拔线、留足磁盘与手机内部存储空间。
+- 桌面整理会改动 `launcher.db`，写回前自动备份原库；请先预览确认无误再写回。
+- 「勿冻」项已禁选，谨慎档系统组件仍请确认用途后再冻结；出问题解冻即可恢复。
+- 本工具按「现状」提供，使用风险自负；因备份 / 恢复 / 冻结 / 桌面改动造成的数据丢失请自行承担，请先确认重要数据另有备份。
 
-## 文件夹内排序维度
-
-每个文件夹内的应用按综合分从高到低排列，评分口径见 `engine\Engine.ps1`：
-
-- **本机使用频次（权重 0.6）**：Root 读取系统 UsageStats（优先 `/data/system_ce/0/usagestats`，兼容 `/data/system/usagestats`、SQLite 库 / XML / `package-usage.list`），按启动次数对数归一；读不到时该维度回退为中位值。
-- **流行度档位（权重 0.4）**：离线无法联网获取应用市场的下载量 / 用户量，改用内置热门应用表 `$script:PopularTop`（国民级高频应用给最高档 3）+ 类别默认档位近似；可自行增删。
-- **兜底**：综合分相同时，最近使用时间新的靠前；再同分保持原有顺序，保证结果稳定。
-
-> 说明：下载量、用户量属于外部市场数据，本工具离线运行不联网拉取；如需更贴近真实热度，可在 `$script:PopularTop` 里补充常用应用。部分 ROM 的用量明细存为私有二进制，工具会读取其中可解析的最近使用时间作为次级排序信号。
-
-## 注意事项与免责
-
-- 备份/恢复私有数据必须 Root；未授权的普通状态只能看到安装包。
-- 大应用（微信类等）数据量大，备份时手机端先打普通 tar 再传到电脑压缩，期间勿拔线。
-- 桌面整理会改动 `launcher.db`，写回前工具自动备份原库；请先在本地预览核对，确认无误再写回。
-- 本工具按「现状」提供，使用风险自负；因备份/恢复或桌面改动造成的数据丢失，请自行承担。请先确认重要数据另有备份。
-
-## 许可
+## 八、许可
 
 Copyright (C) 2026 weiwei牛
 
 本项目基于 **GPL-3.0-or-later** 发布。转载、修改、衍生作品须保持相同许可并保留原版权声明。
+
+---
+
+## 更新日志
+
+### v1.1.3（手机端模块）
+- 性能优化：一次 `dumpsys package` 全局缓存复用（安装时间 / versionCode / versionName）；恢复列表改为一次 shell 读取全部 `meta.json`；冻结 / 解冻与安全管家开关改为批量 shell 执行；列表 Fragment 渲染。
+- 修复：快照列表路径为空导致「替换默认分组」报 `Cannot bind argument to parameter 'LiteralPath'`。
+
+### 备份 / 恢复归档与体积
+- 备份新增「只备份 APK」「排除缓存（cache / code_cache / *.clog）」开关；PC 备份页新增「上次备份 / 份数」列。
+- 备份与恢复均不再在 Windows 上解包 tar（Python 流式换壳 / 手机端解包），修复含中文或异常字符文件名时 `data 普通 tar 解压失败` 与恢复文件名乱码问题。
+- 手机端恢复升级为按版本号三档建议（未安装 / 备份更新 / 同版本 / 现装更新），每行显示备份与现装版本。
+
+### 备份 / 恢复
+- PC 端恢复页升级为钛备份式对比清单：默认只勾未安装 + 备份更新；同包多版本分行互斥回滚；批量勾选按钮。
+- 备份元信息支持同包保留最近 3 份记录。
+
+### 桌面整理
+- 新增「学习当前布局 / 位置快照」与「按快照还原」跨机还原；「替换默认分组」才覆盖默认归属（学习不自动改默认）。
+- 修复快照下拉路径解析；学习后「生成并预览分组」沿用学习的分类归属。
