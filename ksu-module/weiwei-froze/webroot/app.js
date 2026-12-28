@@ -1,5 +1,81 @@
 // weiwei牛 手机助手 —— KSU WebUI 前端（冻结 / 备份 / 恢复）
-import { exec, pm, io, toast } from 'kernelsu';
+// 兼容层：不用静态 import（旧版/衍生管理器若没有 pm、io 导出，整个模块加载失败会表现为闪退/白屏），
+// 统一动态 import('kernelsu') + window.ksu 兜底，所有桥接调用 try/catch，出错直接显示在页面上。
+(async () => {
+function showErr(msg) {
+  try {
+    const el = document.getElementById('statsFreeze');
+    if (el) el.textContent = '出错：' + msg;
+    const lg = document.getElementById('log');
+    if (lg) lg.textContent += '[错误] ' + msg + '\n';
+  } catch (e) { }
+}
+window.addEventListener('error', (e) => { showErr((e && e.message) || '脚本错误'); });
+window.addEventListener('unhandledrejection', (e) => { showErr(String((e && e.reason && (e.reason.message || e.reason)) || 'Promise 错误')); });
+
+let KSU = null;
+try { KSU = await import('kernelsu'); } catch (e) { console.warn('import kernelsu 失败：', e); }
+const G = (typeof globalThis !== 'undefined' && globalThis.ksu) || window.ksu || null;
+
+function toast(msg) {
+  try {
+    if (KSU && typeof KSU.toast === 'function') { KSU.toast(String(msg)); return; }
+    if (G && typeof G.toast === 'function') { G.toast(String(msg)); return; }
+  } catch (e) { }
+  try {
+    const el = document.getElementById('log');
+    if (el) { el.textContent += '· ' + msg + '\n'; el.scrollTop = el.scrollHeight; }
+  } catch (e) { }
+}
+
+async function exec(cmd) {
+  const cands = [];
+  if (KSU && typeof KSU.exec === 'function') cands.push(KSU.exec);
+  if (KSU && KSU.default && typeof KSU.default.exec === 'function') cands.push(KSU.default.exec);
+  if (G && typeof G.exec === 'function') cands.push(G.exec);
+  for (const ex of cands) {
+    try {
+      let r = ex(cmd);
+      if (r && typeof r.then === 'function') r = await r;
+      if (typeof r === 'string') return { errno: 0, stdout: r, stderr: '' };
+      if (r && typeof r === 'object') return r;
+      // 老式回调桥接：ksu.exec(cmd, (errno, stdout, stderr) => {})
+      const viaCb = await new Promise((resolve) => {
+        let done = false;
+        const cb = (errno, stdout, stderr) => { if (!done) { done = true; resolve({ errno: errno || 0, stdout: stdout || '', stderr: stderr || '' }); } };
+        try {
+          const rr = ex(cmd, cb);
+          if (rr && typeof rr.then === 'function') rr.then((v) => { if (!done && v && typeof v === 'object') { done = true; resolve(v); } }).catch(() => { });
+        } catch (e) { done = true; resolve(null); }
+        setTimeout(() => { if (!done) { done = true; resolve(null); } }, 20000);
+      });
+      if (viaCb) return viaCb;
+    } catch (e) { /* 换下一个候选 */ }
+  }
+  return { errno: -1, stdout: '', stderr: '无可用 shell 桥接' };
+}
+
+function getPm() {
+  const p = (KSU && KSU.pm) || (KSU && KSU.default && KSU.default.pm) || (G && G.pm) || null;
+  if (!p || p.support === false) return null;
+  if (typeof p.listPackages !== 'function' && typeof p.getPackagesInfo !== 'function') return null;
+  return p;
+}
+async function pmCall(fn, arg) {
+  try { let r = fn(arg); if (r && typeof r.then === 'function') r = await r; return r; } catch (e) { return null; }
+}
+// 分批调用 getPackagesInfo，避免一次传几百个包名超出 Binder 事务上限把管理器拖崩
+async function pmInfos(pkgs) {
+  const p = getPm();
+  if (!p || typeof p.getPackagesInfo !== 'function') return null;
+  const out = [];
+  for (let i = 0; i < pkgs.length; i += 40) {
+    const r = await pmCall(p.getPackagesInfo.bind(p), pkgs.slice(i, i + 40));
+    if (!Array.isArray(r)) return out.length ? out : null;
+    for (const x of r) out.push(x);
+  }
+  return out;
+}
 
 // ---------- 常量 ----------
 const MOD_DIR = '/data/adb/modules/weiwei.froze';
@@ -155,16 +231,33 @@ function stampNow() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+let iconObserver = null;
 function makeIcon(pkg, label) {
   const icon = document.createElement('div');
   icon.className = 'icon';
-  const img = document.createElement('img');
-  img.src = 'ksu://icon/' + pkg;
-  img.onerror = () => {
-    if (icon.contains(img)) icon.removeChild(img);
-    icon.textContent = (label || pkg).slice(0, 1).toUpperCase();
-    icon.style.background = colorHash(pkg);
+  const fallback = () => {
+    if (icon.querySelector('img')) icon.innerHTML = '';
+    if (!icon.textContent) {
+      icon.textContent = (label || pkg).slice(0, 1).toUpperCase();
+      icon.style.background = colorHash(pkg);
+    }
   };
+  if (!getPm() || typeof IntersectionObserver === 'undefined') { fallback(); return icon; }
+  const img = document.createElement('img');
+  img.alt = '';
+  img.onerror = fallback;
+  img.dataset.ksuIcon = pkg;
+  if (!iconObserver) {
+    iconObserver = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        iconObserver.unobserve(en.target);
+        const i = en.target;
+        if (i.dataset && i.dataset.ksuIcon) i.src = 'ksu://icon/' + i.dataset.ksuIcon;
+      }
+    }, { rootMargin: '400px 0px' });
+  }
+  iconObserver.observe(img);
   icon.appendChild(img);
   return icon;
 }
@@ -178,17 +271,17 @@ let dumpMetaCache = null;
 async function loadDumpMeta() {
   if (dumpMetaCache) return dumpMetaCache;
   const map = {};
-  const out = await sh('dumpsys package');
-  if (out) {
-    const parts = out.split(/(?=^\s*Package \[)/m);
-    for (const b of parts) {
-      const m = b.match(/^\s*Package \[([^\]]+)\]/);
-      if (!m) continue;
-      const t = b.match(/firstInstallTime=([0-9]{4}-[0-9]{2}-[0-9]{2})/);
-      const vc = b.match(/versionCode=(\d+)/);
-      const vn = b.match(/versionName=([^\s]+)/);
-      map[m[1]] = { time: t ? t[1] : '', vc: vc ? parseInt(vc[1], 10) : null, vn: vn ? vn[1] : '' };
-    }
+  // 只让手机端 shell 过滤出需要的 4 类行再回传：整份 dumpsys package 有数 MB，过桥容易卡死甚至闪退
+  const out = await sh("dumpsys package 2>/dev/null | grep -E '^[[:space:]]*(Package \\[|firstInstallTime=|versionCode=|versionName=)'");
+  let cur = null;
+  for (const line of (out || '').split(/\r?\n/)) {
+    let mm = line.match(/^\s*Package \[([^\]]+)\]/);
+    if (mm) { cur = mm[1]; if (!map[cur]) map[cur] = { time: '', vc: null, vn: '' }; continue; }
+    if (!cur) continue;
+    const e = map[cur];
+    if (!e.time && (mm = line.match(/firstInstallTime=(\d{4}-\d{2}-\d{2})/))) { e.time = mm[1]; continue; }
+    if (e.vc == null && (mm = line.match(/^\s*versionCode=(\d+)/))) { e.vc = parseInt(mm[1], 10); continue; }
+    if (!e.vn && (mm = line.match(/^\s*versionName=([^\s]+)/))) { e.vn = mm[1]; continue; }
   }
   dumpMetaCache = map;
   return map;
@@ -203,11 +296,21 @@ async function loadInstallTimes() {
 
 // ---------- 读取全量应用（冻结 / 备份共用元信息，结果缓存一次） ----------
 let allAppsCache = null;
+let allAppsPromise = null;
 async function readAllApps() {
   if (allAppsCache) return allAppsCache.map((a) => ({ ...a }));
+  if (!allAppsPromise) {
+    allAppsPromise = buildAllApps().catch((e) => { showErr(e && e.message || String(e)); return []; }).finally(() => { allAppsPromise = null; });
+  }
+  const built = await allAppsPromise;
+  return built.map((a) => ({ ...a }));
+}
+async function buildAllApps() {
   let pkgs = [];
-  if (pm && typeof pm.listPackages === 'function') {
-    try { pkgs = pm.listPackages('all') || []; } catch (e) { pkgs = []; }
+  const pmApi = getPm();
+  if (pmApi && typeof pmApi.listPackages === 'function') {
+    const r = await pmCall(pmApi.listPackages.bind(pmApi), 'all');
+    if (Array.isArray(r)) pkgs = r.filter((x) => typeof x === 'string' && x);
   }
   if (!pkgs.length) {
     const out = await sh('pm list packages -u');
@@ -215,11 +318,17 @@ async function readAllApps() {
   }
 
   const info = {};
-  if (pm && typeof pm.getPackagesInfo === 'function') {
-    try {
-      const infos = pm.getPackagesInfo(pkgs) || [];
-      infos.forEach((i) => { if (i && i.packageName) info[i.packageName] = { label: i.appLabel || '', isSystem: !!i.isSystem, versionName: i.versionName || '' }; });
-    } catch (e) { }
+  if (pmApi && typeof pmApi.getPackagesInfo === 'function') {
+    const infos = await pmInfos(pkgs);
+    if (infos) infos.forEach((i) => {
+      if (!i || !i.packageName || i.error) return;
+      const old = info[i.packageName];
+      info[i.packageName] = {
+        label: i.appLabel || (old && old.label) || '',
+        isSystem: typeof i.isSystem === 'boolean' ? i.isSystem : (old ? old.isSystem : null),
+        versionName: i.versionName || (old && old.versionName) || ''
+      };
+    });
   }
 
   let sysSet = new Set();
@@ -514,14 +623,12 @@ async function loadRestoreList() {
 
   // 已装应用的显示名（KSU 桥接可用时取真实名称）
   const labels = {};
-  if (pm && typeof pm.getPackagesInfo === 'function') {
-    try {
-      const list = dirs.filter((d) => installed.has(d));
-      if (list.length) {
-        const infos = pm.getPackagesInfo(list) || [];
-        infos.forEach((i) => { if (i && i.packageName && i.appLabel) labels[i.packageName] = i.appLabel; });
-      }
-    } catch (e) { }
+  {
+    const list = dirs.filter((d) => installed.has(d));
+    if (list.length) {
+      const infos = await pmInfos(list);
+      if (infos) infos.forEach((i) => { if (i && i.packageName && i.appLabel) labels[i.packageName] = i.appLabel; });
+    }
   }
 
   restoreApps = [];
@@ -688,7 +795,9 @@ $('backupList').addEventListener('change', () => {
 });
 
 // ---------- 启动 ----------
+log('桥接：' + (KSU ? 'kernelsu 模块' : (G ? 'window.ksu' : '未检测到（只能浏览，无法执行命令）')));
 refreshCombo();
 loadApps();
 loadBackupApps();
 refreshBackupStamps();
+})();

@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.1.5.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.1.6.zip`
 
 ---
 
@@ -39,7 +39,7 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.1.5）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.1.6）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
@@ -66,7 +66,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.1.5.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.1.6.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -84,7 +84,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.1.5.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.1.6.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -118,6 +118,11 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.1.6（手机端模块）
+- 修复打开模块闪退/白屏：WebUI 改成普通脚本 + 动态 `import('kernelsu')`，不再静态导入 `pm`/`io`（旧版或衍生管理器没有这些导出时整页加载失败）
+- `dumpsys package` 改为手机端 grep 过滤后只回传必要行，`pm.getPackagesInfo` 每 40 个包分批调用，避免大输出过桥把管理器拖崩
+- 图标按可视区域懒加载；脚本错误直接显示在页面「出错：…」提示里
 
 ### v1.1.5（手机端模块）
 - 手机端备份落点改到 `/storage/emulated/0/backup/<时间戳>/<包名>/`（手机「内部存储/backup」，文件管理器直接可见，方便拷到电脑）；旧版 `/data/adb/wf-backup` 的备份下次备份时自动搬迁。
