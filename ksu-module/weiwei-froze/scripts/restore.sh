@@ -1,11 +1,11 @@
 #!/system/bin/sh
 # weiwei牛 应用恢复（手机端 root）
 # 用法: restore.sh <stamp> <pkg...>
-# 从 /data/adb/wf-backup/<stamp>/<pkg>/ 装回 APK 并回写三类私有数据。
+# 从 /storage/emulated/0/backup/<stamp>/<pkg>/ 装回 APK 并回写三类私有数据。
 export PATH=/system/bin:/system/xbin:/vendor/bin
 
 STAMP="$1"; shift
-BK="/data/adb/wf-backup/$STAMP"
+BK="/storage/emulated/0/backup/$STAMP"
 FLAGS="-r -t -d -i com.android.vending --bypass-low-target-sdk-block"
 
 for PKG in "$@"; do
@@ -14,15 +14,20 @@ for PKG in "$@"; do
   if [ ! -d "$D" ]; then echo "SKIP $PKG 无备份"; continue; fi
 
   # ---- 安装 APK ----
+  # 备份在 /storage/emulated/0（FUSE）里，system_server 读不了，先拷到 /data/local/tmp 再装
+  TMPA="/data/local/tmp/wf_restore_apk/$PKG"
+  rm -rf "$TMPA"; mkdir -p "$TMPA"
   set -- "$D"/*.apk
   if [ -f "$1" ]; then
-    CNT=$(ls "$D"/*.apk 2>/dev/null | wc -l)
+    cp "$D"/*.apk "$TMPA/" 2>/dev/null
+    chmod 644 "$TMPA"/*.apk 2>/dev/null
+    CNT=$(ls "$TMPA"/*.apk 2>/dev/null | wc -l)
     if [ "$CNT" -eq 1 ]; then
-      echo "APK $PKG: $(pm install $FLAGS "$1" 2>&1 | tr '\n' ' ')"
+      echo "APK $PKG: $(pm install $FLAGS "$TMPA"/*.apk 2>&1 | tr '\n' ' ')"
     else
       SID=$(pm install-create $FLAGS 2>/dev/null | grep -o '\[[0-9]*\]' | tr -d '[]')
       if [ -n "$SID" ]; then
-        for a in "$D"/*.apk; do
+        for a in "$TMPA"/*.apk; do
           pm install-write "$SID" "$(basename "$a")" "$a" >/dev/null 2>&1
         done
         echo "APK $PKG: $(pm install-commit "$SID" 2>&1 | tr '\n' ' ')"
@@ -30,6 +35,7 @@ for PKG in "$@"; do
         echo "APK $PKG: 会话创建失败"
       fi
     fi
+    rm -rf "$TMPA"
   else
     echo "APK $PKG: 备份内无 APK"
   fi

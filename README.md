@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.1.4.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.1.5.zip`
 
 ---
 
@@ -39,12 +39,12 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.1.4）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.1.5）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
 - **冻结管理**：全量应用（系统 + 第三方）本地解析、原生图标、三档分级、搜索、安装时间排序、中文用途说明、批量冻结 / 解冻（一次 shell 批量执行）、分组 Profile、清单导入导出。
-- **应用备份**：APK + 三类私有数据 `.tar.gz`（手机无 zstd；`tar -cf - … | gzip -1` 速度优先，实测 121MB 数据 5s→2s、包大约 6%，tar 失败因 pipefail 不会留半截包），落点 `/data/adb/wf-backup/<时间戳>/<包名>/`；工具栏 `只备 APK`、`排除缓存`（默认勾选）两个开关，tar 层级真正剔除 `cache/`、`code_cache/`、`*.clog`。
+- **应用备份**：APK + 三类私有数据 `.tar.gz`（手机无 zstd；`tar -cf - … | gzip -1` 速度优先，实测 121MB 数据 5s→2s、包大约 6%，tar 失败因 pipefail 不会留半截包），落点 `/storage/emulated/0/backup/<时间戳>/<包名>/`；工具栏 `只备 APK`、`排除缓存`（默认勾选）两个开关，tar 层级真正剔除 `cache/`、`code_cache/`、`*.clog`。
 - **应用恢复**：按备份时间戳读取，对比现装版本给出三档建议（`未安装`、`备份更新` 默认勾选；`同版本`、`现装更新` 置灰不勾），每行同时显示备份版本与现装版本；会话式安装 APK + 回写数据（force-stop → 解包 → chown → restorecon），开始前禁用、结束后恢复 ColorOS 校验 / 安全管家。
 - **性能**：一次全量 `dumpsys package` 解析并全局缓存复用（安装时间 + versionCode / versionName）；恢复页一次 shell 读完所有 `meta.json`；冻结 / 解冻与管家开关批量执行；列表 Fragment 渲染。
 
@@ -66,7 +66,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.1.4.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.1.5.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -84,7 +84,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.1.4.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.1.5.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -118,6 +118,10 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.1.5（手机端模块）
+- 手机端备份落点改到 `/storage/emulated/0/backup/<时间戳>/<包名>/`（手机「内部存储/backup」，文件管理器直接可见，方便拷到电脑）；旧版 `/data/adb/wf-backup` 的备份下次备份时自动搬迁。
+- 修复改路径后装 APK 失败：恢复脚本先把 APK 拷到 `/data/local/tmp/wf_restore_apk/` 再 `pm install`，装完清理。
 
 ### v1.1.4（手机端模块）
 - 备份压缩改用 `tar -cf - … | gzip -1` 流式管道（开启 pipefail，tar 失败自动清理不留半截包）；实测 121MB 数据 5s → 2s，压缩包约大 6%，恢复端 `tar -xzf` 完全兼容。

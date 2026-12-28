@@ -3,14 +3,23 @@
 # 用法: WF_NODATA=1 / WF_NOCACHE=1 backup.sh <stamp> <pkg...>
 #   WF_NODATA=1  只备份 APK，不打包私有数据
 #   WF_NOCACHE=1 打包数据时排除 cache/、code_cache/、*.clog
-# 落点: /data/adb/wf-backup/<stamp>/<pkg>/  （APK + user/user_de/AndroidData 三类 tar.gz + meta.json）
+# 落点: /storage/emulated/0/backup/<stamp>/<pkg>/  （APK + user/user_de/AndroidData 三类 tar.gz + meta.json）
 # 压缩：tar 流 | gzip -1（实测 121MB 数据 5s -> 2s，体积 +6%；tar 失败时因 pipefail 不会生成半截包）
 export PATH=/system/bin:/system/xbin:/vendor/bin
 set -o pipefail 2>/dev/null
 
 STAMP="$1"; shift
-BK="/data/adb/wf-backup/$STAMP"
-mkdir -p "$BK"
+BKROOT="/storage/emulated/0/backup"
+BK="$BKROOT/$STAMP"
+mkdir -p "$BK" || { echo "FAIL cannot create $BK"; exit 1; }
+# 兼容旧版：把 /data/adb/wf-backup 下的旧备份搬到新位置（新位置已有同名则跳过）
+if [ -d /data/adb/wf-backup ]; then
+  for _old in /data/adb/wf-backup/*; do
+    [ -e "$_old" ] || continue
+    _n=$(basename "$_old")
+    if [ ! -e "$BKROOT/$_n" ]; then mv "$_old" "$BKROOT/$_n" 2>/dev/null && rm -rf "$_old" 2>/dev/null; fi
+  done
+fi
 
 TU=/data/user/0
 TUD=/data/user_de/0

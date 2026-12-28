@@ -3,7 +3,7 @@ import { exec, pm, io, toast } from 'kernelsu';
 
 // ---------- 常量 ----------
 const MOD_DIR = '/data/adb/modules/weiwei.froze';
-const BK_ROOT = '/data/adb/wf-backup';
+const BK_ROOT = '/storage/emulated/0/backup';
 const GUARD = ['com.oplus.appdetail', 'com.coloros.phonemanager', 'com.oplus.phonemanagerlite'];
 const SYSTEM_RE = /^(android|com\.android|com\.oplus|com\.oppo|com\.coloros|com\.heytap|com\.realme|oplus\.|cn\.coloros)/;
 
@@ -457,7 +457,7 @@ $('chkBkOnlyApk').addEventListener('change', () => {
 
 // ================= 应用恢复 =================
 async function refreshBackupStamps() {
-  const out = await sh(`ls -1 ${BK_ROOT} 2>/dev/null`);
+  const out = await sh(`mkdir -p ${BK_ROOT} 2>/dev/null; ls -1 ${BK_ROOT} 2>/dev/null`);
   const stamps = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   const c = $('cmbBackupStamp');
   c.innerHTML = '';
