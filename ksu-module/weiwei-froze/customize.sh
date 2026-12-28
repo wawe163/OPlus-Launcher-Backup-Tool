@@ -3,7 +3,7 @@
 # 本模块不修改 system 分区、不注入 Zygisk，仅提供 WebUI 管理界面。
 MODID="weiwei.froze"
 ui_print "=================================="
-ui_print "  weiwei牛 应用冻结/备份/恢复 v1.1.6"
+ui_print "  weiwei牛 应用冻结/备份/恢复 v1.1.8"
 ui_print "=================================="
 ui_print "· 在 KernelSU 管理器中打开本模块的 WebUI 即可使用"
 ui_print "· 冻结=停用应用（不卸载，可随时解冻）"

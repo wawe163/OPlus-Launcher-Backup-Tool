@@ -77,6 +77,29 @@ async function pmInfos(pkgs) {
   return out;
 }
 
+// ---------- 加载辅助：点击才加载 + 超时 + 防重复 ----------
+const busy = {};
+function setStats(id, txt) { const el = $(id); if (el) el.textContent = txt; }
+function withTimeout(p, ms, label) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const t = setTimeout(() => {
+      if (done) return;
+      done = true;
+      reject(new Error((label || '操作') + '超时（' + Math.round(ms / 1000) + ' 秒）'));
+    }, ms);
+    Promise.resolve(p).then(
+      (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } },
+      (e) => { if (!done) { done = true; clearTimeout(t); reject(e); } }
+    );
+  });
+}
+function showIdleHints() {
+  if (!apps.length) setStats('statsFreeze', '未加载 · 点右上角「刷新列表」读取应用（首次约几秒）');
+  if (!backupApps.length) setStats('statsBackup', '未加载 · 点「加载列表」读取应用');
+  if (!restoreApps.length) setStats('statsRestore', '未加载 · 点「读取备份」读取备份清单');
+}
+
 // ---------- 常量 ----------
 const MOD_DIR = '/data/adb/modules/weiwei.froze';
 const BK_ROOT = '/storage/emulated/0/backup';
@@ -296,16 +319,12 @@ async function loadInstallTimes() {
 
 // ---------- 读取全量应用（冻结 / 备份共用元信息，结果缓存一次） ----------
 let allAppsCache = null;
-let allAppsPromise = null;
+let appsGen = 0;
 async function readAllApps() {
   if (allAppsCache) return allAppsCache.map((a) => ({ ...a }));
-  if (!allAppsPromise) {
-    allAppsPromise = buildAllApps().catch((e) => { showErr(e && e.message || String(e)); return []; }).finally(() => { allAppsPromise = null; });
-  }
-  const built = await allAppsPromise;
-  return built.map((a) => ({ ...a }));
+  return (await buildAllApps(appsGen)).map((a) => ({ ...a }));
 }
-async function buildAllApps() {
+async function buildAllApps(gen) {
   let pkgs = [];
   const pmApi = getPm();
   if (pmApi && typeof pmApi.listPackages === 'function') {
@@ -354,7 +373,7 @@ async function buildAllApps() {
       state: disabled.has(p) ? 'disabled' : 'enabled'
     };
   });
-  allAppsCache = result;
+  if (gen == null || gen === appsGen) allAppsCache = result;
   return result;
 }
 
@@ -402,12 +421,26 @@ function refreshFreezeStats() {
 }
 
 async function loadApps() {
-  $('statsFreeze').textContent = '正在读取应用列表…';
+  if (busy.apps) { toast('正在读取，请稍等'); return; }
+  busy.apps = true;
+  const gen = ++appsGen;
   allAppsCache = null; dumpMetaCache = null; installedMetaCache = null;
-  apps = await readAllApps();
-  renderFreeze();
-  refreshFreezeStats();
-  log(`已加载 ${apps.length} 个应用`);
+  setStats('statsFreeze', '正在读取应用列表…（最长 45 秒）');
+  $('freezeList').innerHTML = '';
+  try {
+    const built = await withTimeout(buildAllApps(gen), 45000, '读取应用列表');
+    if (gen !== appsGen) return;
+    apps = built;
+    renderFreeze();
+    refreshFreezeStats();
+    log(`已加载 ${apps.length} 个应用`);
+    if (!apps.length) setStats('statsFreeze', '读到 0 个应用 · 确认管理器已给本模块授权 root，再点「刷新列表」');
+  } catch (e) {
+    setStats('statsFreeze', '读取失败：' + ((e && e.message) || e) + ' · 可再点「刷新列表」重试');
+    log('[失败] 读取应用列表：' + ((e && e.message) || e));
+  } finally {
+    busy.apps = false;
+  }
 }
 
 function applyLocalState(pkgs, state) {
@@ -533,8 +566,18 @@ function renderBackup() {
 }
 
 async function loadBackupApps() {
-  if (!backupApps.length) backupApps = await readAllApps();
-  renderBackup();
+  if (busy.bk) { toast('正在读取，请稍等'); return; }
+  busy.bk = true;
+  setStats('statsBackup', '正在读取应用列表…（最长 45 秒）');
+  try {
+    if (!backupApps.length) backupApps = await withTimeout(readAllApps(), 45000, '读取应用列表');
+    renderBackup();
+  } catch (e) {
+    setStats('statsBackup', '读取失败：' + ((e && e.message) || e) + ' · 可再点「加载列表」重试');
+    log('[失败] 备份页读取列表：' + ((e && e.message) || e));
+  } finally {
+    busy.bk = false;
+  }
 }
 
 async function doBackup() {
@@ -609,8 +652,22 @@ function classifyRestore(meta) {
 }
 
 async function loadRestoreList() {
+  if (busy.rs) { toast('正在读取，请稍等'); return; }
   const stamp = $('cmbBackupStamp').value;
-  if (!stamp) { toast('暂无备份可恢复'); return; }
+  if (!stamp) { toast('还没有备份：先到「应用备份」页备份一次'); return; }
+  busy.rs = true;
+  setStats('statsRestore', '正在读取备份清单…（最长 60 秒）');
+  try {
+    await withTimeout(loadRestoreListInner(stamp), 60000, '读取备份清单');
+  } catch (e) {
+    setStats('statsRestore', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取备份」重试');
+    log('[失败] 读取备份清单：' + ((e && e.message) || e));
+  } finally {
+    busy.rs = false;
+  }
+}
+
+async function loadRestoreListInner(stamp) {
   currentStamp = stamp;
   const dirs = (await sh(`ls -1 ${BK_ROOT}/${stamp} 2>/dev/null`)).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 
@@ -745,7 +802,10 @@ function switchTab(name) {
 // ---------- 事件绑定 ----------
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
-$('btnRefresh').addEventListener('click', loadApps);
+$('btnRefresh').addEventListener('click', () => {
+  if (!$('panel-backup').classList.contains('hidden')) loadBackupApps();
+  else loadApps();
+});
 $('btnDisable').addEventListener('click', () => apply('disable'));
 $('btnEnable').addEventListener('click', () => apply('enable'));
 $('btnSort').addEventListener('click', () => {
@@ -767,6 +827,7 @@ $('chkAll').addEventListener('change', (e) => {
 });
 
 // 备份
+$('btnLoadBackupApps').addEventListener('click', loadBackupApps);
 $('btnBackup').addEventListener('click', doBackup);
 $('txtBackupSearch').addEventListener('input', (e) => { backupKeyword = e.target.value; renderBackup(); });
 $('chkBackupSystem').addEventListener('change', renderBackup);
@@ -775,7 +836,21 @@ $('chkBackupAll').addEventListener('change', (e) => {
 });
 
 // 恢复
-$('btnLoadBackup').addEventListener('click', loadRestoreList);
+$('btnLoadBackup').addEventListener('click', async () => {
+  if (busy.rs) { toast('正在读取，请稍等'); return; }
+  busy.rs = true;
+  setStats('statsRestore', '正在读取备份目录…（最长 20 秒）');
+  try {
+    await withTimeout(refreshBackupStamps(), 20000, '读取备份目录');
+  } catch (e) {
+    setStats('statsRestore', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取备份」重试');
+    log('[失败] 读取备份目录：' + ((e && e.message) || e));
+    busy.rs = false;
+    return;
+  }
+  busy.rs = false;
+  await loadRestoreList();
+});
 $('btnRestore').addEventListener('click', doRestore);
 $('chkRestoreSystem').addEventListener('change', renderRestore);
 $('btnPickMissing').addEventListener('click', () => pickRestore('missing'));
@@ -794,10 +869,12 @@ $('backupList').addEventListener('change', () => {
   $('statsBackup').textContent = `已选 ${checkedIn('#backupList').length} / ${$('backupList').children.length}`;
 });
 
-// ---------- 启动 ----------
-log('桥接：' + (KSU ? 'kernelsu 模块' : (G ? 'window.ksu' : '未检测到（只能浏览，无法执行命令）')));
-refreshCombo();
-loadApps();
-loadBackupApps();
-refreshBackupStamps();
+// ---------- 启动：只做本地初始化，不读任何东西（点按钮才加载） ----------
+{
+  const hasExec = !!(KSU && typeof KSU.exec === 'function') || !!(G && typeof G.exec === 'function');
+  log('桥接：' + (hasExec ? '可用' : '不可用 · 模块可能未获 root 授权，只能浏览'));
+  log('已就绪：不自动读取。点「刷新列表」读应用，点「加载列表」读备份用应用，点「读取备份」读备份清单。');
+  refreshCombo();
+  showIdleHints();
+}
 })();

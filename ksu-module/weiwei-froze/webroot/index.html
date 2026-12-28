@@ -9,7 +9,7 @@
 <body>
   <header class="topbar">
     <div class="title">weiwei牛 手机助手</div>
-    <button id="btnRefresh" class="btn primary">刷新</button>
+    <button id="btnRefresh" class="btn primary">刷新列表</button>
   </header>
 
   <nav class="tabs">
@@ -34,7 +34,7 @@
       <button id="btnExport" class="btn">导出清单</button>
       <button id="btnImport" class="btn">导入清单</button>
     </div>
-    <div id="statsFreeze" class="stats">正在加载…</div>
+    <div id="statsFreeze" class="stats">未加载 · 点右上角「刷新列表」读取应用</div>
     <ul id="freezeList" class="app-list"></ul>
   </section>
 
@@ -46,6 +46,7 @@
       <label class="chk"><input type="checkbox" id="chkBackupAll"> 全选</label>
     </div>
     <div class="toolbar">
+      <button id="btnLoadBackupApps" class="btn">加载列表</button>
       <button id="btnBackup" class="btn primary">备份勾选</button>
       <label class="chk"><input type="checkbox" id="chkBkOnlyApk"> 只备 APK</label>
       <label class="chk"><input type="checkbox" id="chkBkNoCache" checked> 排除缓存</label>
@@ -57,7 +58,7 @@
   <!-- 应用恢复 -->
   <section id="panel-restore" class="panel hidden">
     <div class="search-row">
-      <select id="cmbBackupStamp" class="select grow"></select>
+      <select id="cmbBackupStamp" class="select grow"><option value="">（点「读取备份」加载）</option></select>
       <button id="btnLoadBackup" class="btn">读取备份</button>
       <label class="chk"><input type="checkbox" id="chkRestoreSystem"> 含系统/厂商包</label>
     </div>
