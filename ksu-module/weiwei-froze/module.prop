@@ -1,7 +1,7 @@
 id=weiwei.froze
 name=weiwei牛 应用冻结/备份/恢复
-version=v1.1.6
-versionCode=8
+version=v1.1.7
+versionCode=9
 author=weiwei牛
-description=KSU WebUI：冻结管理（全量应用、三档分级、安装时间排序、中文用途说明、分组与清单导入导出）；应用备份（APK + user/user_de/Android-data 三类 tar.gz + 元信息）；应用恢复（会话安装 APK、数据回写、自动禁用/恢复 ColorOS 校验管家）。不驻留后台。v1.1.2：备份可选「只备 APK / 排除缓存」，恢复页按版本号三档建议（未安装/备份更新自动勾选）。v1.1.3：性能优化（dumpsys 解析缓存复用、恢复列表一次读全部元信息、批量 shell 执行、Fragment 渲染）。v1.1.4：备份数据改用 tar | gzip -1 流式压缩（约 2 倍速，体积 +6%）。v1.1.5：手机端备份改存 /storage/emulated/0/backup（手机「内部存储/backup」，普通文件管理器可见；自动搬迁 /data/adb/wf-backup 旧备份；恢复时先把 APK 拷到 /data/local/tmp 再装，解决 FUSE 路径装不了的问题）。v1.1.6：修复打开模块闪退/白屏（去掉静态 import，动态 import kernelsu + window.ksu 兜底；dumpsys/包信息分批过桥，图标懒加载，错误直接显示在页面上）。
+description=KSU WebUI：冻结管理（全应用三档分级，可安全冻/谨慎/勿冻；批量冻结、解冻；分组与清单导入导出；按名称/包名搜索、按安装时间或名称排序）；应用备份（勾选应用一键备份 APK + 私有数据，可选只备 APK / 排除缓存，落点 内部存储/backup）；应用恢复（读取备份，按版本自动建议并勾选未安装/备份更新项，一键装回 APK 与数据）。用法：KernelSU 管理器 → 模块 → 本模块 → 打开 WebUI，切页签操作即可；冻结=停用应用，不卸载，随时可解冻。
 updateJson=
