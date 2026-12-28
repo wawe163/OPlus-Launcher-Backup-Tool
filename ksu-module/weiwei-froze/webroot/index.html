@@ -16,6 +16,7 @@
     <button class="tab active" data-tab="freeze">冻结管理</button>
     <button class="tab" data-tab="backup">应用备份</button>
     <button class="tab" data-tab="restore">应用恢复</button>
+    <button class="tab" data-tab="desktop">桌面整理</button>
   </nav>
 
   <!-- 冻结管理 -->
@@ -71,6 +72,21 @@
       <span id="statsRestore" class="stats-line"></span>
     </div>
     <ul id="restoreList" class="app-list"></ul>
+  </section>
+
+  <!-- 桌面整理 -->
+  <section id="panel-desktop" class="panel hidden">
+    <div class="toolbar">
+      <button id="btnLbCheck" class="btn">环境自检</button>
+      <button id="btnLbRead" class="btn">读取当前桌面</button>
+      <button id="btnLbPlan" class="btn primary">生成并预览方案</button>
+    </div>
+    <div class="toolbar">
+      <button id="btnLbApply" class="btn danger">应用整理</button>
+      <button id="btnLbRollback" class="btn">回滚上次</button>
+    </div>
+    <div id="statsDesktop" class="stats">未读取 · 先点「环境自检」</div>
+    <ul id="desktopList" class="app-list"></ul>
   </section>
 
   <div id="log" class="log"></div>

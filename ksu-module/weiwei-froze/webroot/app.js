@@ -869,6 +869,352 @@ $('backupList').addEventListener('change', () => {
   $('statsBackup').textContent = `已选 ${checkedIn('#backupList').length} / ${$('backupList').children.length}`;
 });
 
+// ================= 桌面整理（OplusLauncher / launcher.db） =================
+// 与 PC 端同一套逻辑：读 singledesktopitems → 按 18 类归文件夹 → 根图标 4×6 紧凑重排 →
+// 停桌面进程 → 覆盖库 → 校验 → 恢复权限。Dock(-101)、部件(107)、卡片(100) 一律不动。
+const LB_SH = MOD_DIR + '/scripts/launcher.sh';
+const LB_ORDER = ['social', 'video', 'shop', 'music', 'travel', 'read', 'finance', 'office', 'photo',
+  'net', 'game', 'mkt', 'file', 'home', 'device', 'util', 'core', 'other'];
+const LB_LABEL = {
+  social: '社交', video: '视频', shop: '购物', music: '音乐', travel: '出行', read: '阅读学习',
+  finance: '金融', office: '办公', photo: '摄影', net: '网络加速', game: '游戏', mkt: '应用市场',
+  file: '文件下载', home: '家电遥控', device: '设备检测', util: '日常工具', core: '玩机调试', other: '其他'
+};
+// 分类规则（顺序优先命中，与 PC 端 CategoryRules 一致；包名小写子串）
+const LB_RULES = [
+  ['social', ['tencent.mm', 'wechat', 'com.qq.', 'tencent.mobileqq', 'tencent.qt.sns', 'telegram', 'challegram', 'whatsapp', 'weibo', 'weico.international', 'tieba', 'xingin', 'discord', 'signal', 'line.', 'kakao', 'dingtalk', 'rimet', 'work.weixin', 'reddit', 'oneplus.bbs', 'oneplus.member']],
+  ['video', ['youtube', 'youku', 'bilibili', 'danmaku.bili', 'bilibilas', 'ugc.aweme', 'douyin', 'kuaishou', 'kwai', 'gifmaker', 'iqiyi', 'mgtv', 'qqlive', 'vimeo', 'video', 'netflix', 'primevideo', 'hbo', 'cntv', 'mytv', 'tclplus', 'lizongying', 'moviepro', 'biliroaming', 'tvd1', 'weishi']],
+  ['music', ['cloudmusic', 'kuwo', 'toside.music', 'music', 'audio', 'player', 'song', 'kuaihou', 'kugou', 'qmusic', 'ximalaya', 'kwaiching.dj']],
+  ['shop', ['taobao', 'tmall', 'idlefish', 'sankuai.meituan', 'jd.', 'jingdong', 'pdd', 'pinduoduo', 'alibaba', 'eleme', 'meituan', 'shopping', 'shop.', 'buy', 'taoxu', 'beijinglife', 'smzdm', 'fanli', 'kaoshibaodian', 'mall', 'xiaomi.youpin', 'kwaiching.tao']],
+  ['read', ['reader', 'novel', 'book', 'read', 'zhihu', 'literature', 'mang', 'comic', 'cimoc', 'rss', 'feed', 'shanbay', 'dict', 'recite', 'sentence', 'listen', 'study', 'xdf', 'news', 'english', 'vocab', 'duolingo', 'liulishuo', 'maimemo', 'langeasy', 'zikao', 'chsi', 'college.search', 'douban', 'legado', 'tongyi', 'deepseek.chat', 'bard', 'kimichat', 'hunyuan', 'grok', 'classroom', 'edu', 'exam8', 'aitutor', 'compiler', 'vopen', 'woodenletter', 'search', 'sticktoit', 'abctime']],
+  ['travel', ['map', 'navi', 'ride', 'taxi', 'flight', 'train', 'changan', 'cvim', 'vehicle', 'car', '12306', 'didi', 'amap', 'baidu.map', 'yiche', 'motorfans', 'tongcheng', 'beidou', 'motocircle', 'smartcity']],
+  ['finance', ['bank', 'pay', 'wallet', 'fund', 'stock', 'finance', 'insurance', 'alipay', 'cmb', 'icbc', 'ccb', 'psbc']],
+  ['office', ['wps', 'office', 'doc', 'mail', 'calendar', 'note', 'translate', 'docs', 'sheet', 'slides', 'moffice', 'kingsoft', 'qtranslator', 'gtext', 'translator', 'contacts', 'contact']],
+  ['photo', ['camera', 'gallery', 'photo', 'edit', 'snapseed', 'gcam', 'agc', 'image', 'picture', 'picfolder', 'lightroom', 'kdraw']],
+  ['net', ['vpn', 'v2ray', 'shadow', 'proxy', 'clash', 'trojan', 'sing-box', 'surfboard', 'rocket', 'accelerator', '.uu', 'netease.uu', 'box.vpn', 'lantern', 'network.xf', 'vnet.tech', 'flix', 'topwave', 'androil', 'hook.ads']],
+  ['game', ['game', 'minecraft', 'puzzle', 'rpg', 'taptap', 'steam', 'playgames', 'netease.gl', '7723', 'noodlecake', 'paninbros', 'zeptolab', 'altosa', 'crazyword', 'emu', 'yuzu', 'glng', 'ctr2', 'klotski', 'geometrydash', 'geometryjump', 'angrybirds', 'rovio', 'zynga', 'gogogo', 'balatro', 'gofree', 'gj2x', 'heimalou', 'paixu', 'guangdiu', 'lltskb', 'cellular_z', 'abouu']],
+  ['mkt', ['coolapk', 'apkpure', 'liteapks', 'stores', 'market', 'vending', 'themestore', 'googleinstaller', 'packageinstall', 'privacyspace', 'gspace', 'launcher', 'nova', 'appstore']],
+  ['file', ['filemanager', 'estrongs', 'rootexplorer', 'speedsoftware', 'netdisk', 'ctfile', 'pan', 'networkdisk', 'downloader', 'xunlei', 'utorrent', 'download', 'localsend', 'mfiles', 'cloudcalculate']],
+  ['home', ['uhome', 'smarthome', 'mitv', 'tvassistant', 'kookong', 'remotecontroller', 'duokan', 'consumerir', 'cctvviewer']],
+  ['device', ['accubattery', 'aida64', 'ampere', 'batteryinfo', 'socmark', 'nativetest', 'devcheck', 'soundmeter', 'speedometer', 'perfmon', 'ludashi', 'ainas', 'probe']],
+  ['util', ['calculator', 'calc', 'weather', 'mjweather', 'ocr', 'asr', 'screenshot', 'ruler', 'fakelocation', 'xlocation', 'rotation', 'clean', 'sms.forwarder', 'voicer', 'inputmethod', 'browser', 'mtt', 'emmx', 'via', 'chrome', 'wifilocating', 'wifimanager', 'router', 'health', 'earphone', 'brickmode', 'setting', 'shortcuts', 'alarmclock', 'compass', 'soundrecorder', 'aipaper', 'tips', 'perception', 'bigbang', 'xiachufang', 'idormy', 'fobwifi', 'mms', 'rotate', 'roaming']],
+  ['core', ['toolbox', 'libchecker', 'mt.plus', 'vtools', 'brevent', 'lsposed', 'anywhere', 'cleaner', 'cpu', 'root', 'superuser', 'kernel', 'adjust', 'customiuizer', 'where', 'dcdimming', 'forwarder', 'guise', 'hidebllist', 'installer', 'gnirehtet', 'captive', 'xposed', 'tcg', 'vmos', 'vmbox', 'omutools', 'mutools', 'luckytool', 'hyperceiler', 'mihelper', 'hyperstar', 'konabess', 'applistdetector', 'appops', 'shizuku', 'hook', 'sai', 'system', 'shell', 'sposed', 'locker', 'freezeit', 'freeform', 'panel', 'superlist', 'titaniumbackup', 'swiftbackup', 'toolkit', 'shortcutcreator', 'mahoshojo', 'backuprestore', 'digitalwellbeing', 'familyguard', 'mobilesecurity', 'thermal_test', 'zlib', 'wan.tools', 'ksuwebui', 'sideloader']]
+];
+const LB_POP_TOP = ['tencent.mm', 'tencent.mobileqq', 'work.weixin', 'rimet', 'dingtalk', 'telegram', 'tieba', 'weibo',
+  'ugc.aweme', 'douyin', 'kuaishou', 'smile.gifmaker', 'danmaku.bili', 'bilibili', 'youku', 'iqiyi', 'mgtv', 'qqlive',
+  'cloudmusic', 'qmusic', 'kugou', 'kuwo', 'salt.music', 'toside.music',
+  'taobao', 'tmall', 'idlefish', 'jd.', 'jingdong', 'pdd', 'pinduoduo', 'meituan', 'eleme', 'alipay', 'unionpay', 'smzdm',
+  'amap', 'autonavi', 'baidu.map', 'didi', '12306', 'tongcheng',
+  'weread', 'netdisk', 'baidu.search', 'wps', 'kingsoft', 'legado',
+  'tongyi', 'kimichat', 'deepseek.chat', 'hunyuan', 'grok', 'bard', 'wechat'];
+const LB_POP_CAT = { social: 2, video: 2, music: 2, shop: 2, travel: 2, read: 2, photo: 2, office: 1, util: 1, file: 1, home: 1, device: 1 };
+
+const LB_COLS = 4, LB_ROWS = 6, LB_FCOLS = 3, LB_PER_SCREEN = LB_COLS * LB_ROWS;
+
+let lbEnv = null;    // 环境自检结果
+let lbRows = null;   // 当前桌面行
+let lbPlan = null;   // 生成的方案
+let lbArm = 0;       // 二次确认
+
+function lbPkgOf(intent) {
+  const m = /component=([^\/;]+)\//.exec(intent || '');
+  return m ? m[1] : '';
+}
+function lbClassify(pkg) {
+  const low = String(pkg || '').toLowerCase();
+  for (const [key, ms] of LB_RULES) for (const m of ms) if (low.includes(m)) return key;
+  return 'other';
+}
+function lbTier(pkg, cat) {
+  const low = String(pkg || '').toLowerCase();
+  for (const m of LB_POP_TOP) if (low.includes(m)) return 3;
+  return LB_POP_CAT[cat] != null ? LB_POP_CAT[cat] : 1;
+}
+function lbQ(s) { return String(s == null ? '' : s).replace(/'/g, "''"); }
+
+function lbParseRows(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line || !line.trim()) continue;
+    const f = line.split('\t');
+    if (f.length < 9) continue;
+    const id = parseInt(f[0], 10);
+    if (!isFinite(id)) continue;
+    out.push({
+      id, type: parseInt(f[1], 10) || 0, cont: parseInt(f[2], 10),
+      screen: parseInt(f[3], 10) || 0,
+      x: f[4] === '' ? null : parseInt(f[4], 10),
+      y: f[5] === '' ? null : parseInt(f[5], 10),
+      rank: parseInt(f[6], 10) || 0,
+      title: f[7] || '', intent: f[8] || '', pkg: lbPkgOf(f[8])
+    });
+  }
+  return out;
+}
+
+function lbBuildPlan(rows) {
+  const icons = rows.filter((r) => r.type === 0);
+  const foldersOld = rows.filter((r) => r.type === 3);
+  let maxId = 0;
+  for (const r of rows) if (r.id > maxId) maxId = r.id;
+
+  const pkgIds = {};        // 包名 → 图标行 _id 列表（同包多入口）
+  const dockIds = {};       // Dock 行 _id（保持原位）
+  const titleOf = {};
+  for (const r of icons) {
+    if (r.cont === -101) dockIds[r.id] = 1;
+    if (!r.pkg) continue;
+    (pkgIds[r.pkg] = pkgIds[r.pkg] || []).push(r.id);
+    if (r.cont !== -101 && r.title && !titleOf[r.pkg]) titleOf[r.pkg] = r.title.replace(/\xa0/g, ' ').trim();
+  }
+
+  const byCat = {};
+  for (const pkg of Object.keys(pkgIds)) {
+    const ids = pkgIds[pkg];
+    if (!ids.some((id) => !dockIds[id])) continue;   // 只有 Dock 入口的包不归文件夹
+    const cat = lbClassify(pkg);
+    (byCat[cat] = byCat[cat] || []).push({ pkg, title: titleOf[pkg] || pkg.split('.').pop(), tier: lbTier(pkg, cat) });
+  }
+  for (const k of Object.keys(byCat)) {
+    byCat[k].sort((a, b) => (b.tier - a.tier) || a.title.localeCompare(b.title, 'zh'));
+  }
+
+  const cats = [];
+  for (const key of LB_ORDER) {
+    if (byCat[key] && byCat[key].length) cats.push({ key, label: LB_LABEL[key], items: byCat[key] });
+  }
+
+  const ms = Date.now();
+  const sql = [];
+  sql.push('BEGIN;');
+  sql.push('DELETE FROM singledesktopitems WHERE itemType=3;');
+  const movedIds = {};
+  const movedPkgs = {};
+  let fid = maxId;
+  cats.forEach((c, ci) => {
+    fid += 1;
+    const screen = ci < LB_PER_SCREEN ? 1 : 2;
+    const idx = ci < LB_PER_SCREEN ? ci : ci - LB_PER_SCREEN;
+    const cx = idx % LB_COLS;
+    const cy = Math.floor(idx / LB_COLS) % LB_ROWS;
+    sql.push('INSERT INTO singledesktopitems ' +
+      '(_id,title,intent,container,screen,cellX,cellY,vCellX,vCellY,spanX,spanY,itemType,' +
+      'appWidgetId,iconPackage,iconResource,icon,appWidgetProvider,modified,restored,' +
+      'profileId,rank,options,appWidgetSource,user_id,iconType,card_type,card_host_id,' +
+      'service_id,card_category,editable_attributes,theme_card_identification,recommendId) VALUES (' +
+      fid + ",char(160)||'" + lbQ(c.label) + "',NULL,-100," + screen + ',' + cx + ',' + cy + ',NULL,NULL,1,1,3,' +
+      '-1,NULL,NULL,NULL,NULL,' + ms + ',0,0,' + ci + ',0,-1,0,NULL,-1,1,NULL,-1,0,0,-1);');
+    let rank = 0;
+    let any = false;
+    for (const it of c.items) {
+      for (const id of (pkgIds[it.pkg] || [])) {
+        if (dockIds[id]) continue;
+        sql.push('UPDATE singledesktopitems SET container=' + fid + ',screen=0,rank=' + rank +
+          ',cellX=' + (rank % LB_FCOLS) + ',cellY=' + Math.floor(rank / LB_FCOLS) +
+          ',modified=' + ms + ' WHERE _id=' + id + ';');
+        movedIds[id] = 1;
+        rank += 1;
+        any = true;
+      }
+      if (any) movedPkgs[it.pkg] = 1;
+    }
+    c.folderId = fid;
+    c.count = rank;
+    c.screen = screen;
+  });
+  // 未归类的图标留在根；原文件夹行已删，成员自动落回根
+  sql.push('UPDATE singledesktopitems SET container=-100 WHERE itemType=0 AND container NOT IN ' +
+    '(SELECT _id FROM singledesktopitems WHERE itemType=3) AND container<>-101;');
+
+  // 根图标紧凑重排：文件夹占前 N 格，其余图标紧随，4×6 折屏
+  const rootIcons = icons.filter((r) => !movedIds[r.id] && r.cont !== -101);
+  rootIcons.sort((a, b) => (a.screen - b.screen) || ((a.y ?? 0) - (b.y ?? 0)) || ((a.x ?? 0) - (b.x ?? 0)) || (a.rank - b.rank));
+  let slot = cats.length;
+  for (const r of rootIcons) {
+    const cx = slot % LB_COLS;
+    const cy = Math.floor(slot / LB_COLS) % LB_ROWS;
+    const sc = Math.floor(slot / LB_PER_SCREEN);
+    sql.push('UPDATE singledesktopitems SET screen=' + sc + ',cellX=' + cx + ',cellY=' + cy +
+      ',modified=' + ms + ' WHERE _id=' + r.id + ';');
+    slot += 1;
+  }
+  sql.push('COMMIT;');
+  return {
+    cats,
+    sql: sql.join('\n'),
+    folders: cats.length,
+    moved: Object.keys(movedPkgs).length,
+    rootLeft: rootIcons.length,
+    oldFolders: foldersOld.length,
+    pages: Math.ceil((cats.length + rootIcons.length) / LB_PER_SCREEN)
+  };
+}
+
+function lbRenderPlan() {
+  const ul = $('desktopList');
+  if (!ul) return;
+  ul.innerHTML = '';
+  if (!lbPlan) return;
+  const frag = document.createDocumentFragment();
+  lbPlan.cats.forEach((c) => {
+    const li = document.createElement('li');
+    li.className = 'app-item';
+    const mid = document.createElement('div');
+    mid.className = 'mid';
+    const names = c.items.slice(0, 8).map((x) => esc(x.title)).join(' · ');
+    const more = c.items.length > 8 ? ' 等' : '';
+    mid.innerHTML = '<div class="name">' + esc(c.label) + '（' + c.count + '）</div>' +
+      '<div class="pkg">桌面第 ' + c.screen + ' 屏 · 第 ' + (c.folderId) + ' 号文件夹</div>' +
+      '<div class="desc">' + names + more + '</div>';
+    li.appendChild(mid);
+    frag.appendChild(li);
+  });
+  ul.appendChild(frag);
+}
+
+async function lbEnvCheck() {
+  if (busy.lb) { toast('正在检查，请稍等'); return; }
+  busy.lb = true;
+  setStats('statsDesktop', '正在自检环境…');
+  try {
+    const out = await withTimeout(sh('sh ' + LB_SH + ' check 2>&1'), 30000, '环境自检');
+    const env = {};
+    for (const line of String(out || '').split('\n')) {
+      const i = line.indexOf('=');
+      if (i > 0) env[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    lbEnv = env;
+    log('—— 桌面环境自检 ——');
+    log((out || '').trim());
+    if (!env.OK) {
+      setStats('statsDesktop', env.ERR ? ('不可用：' + env.ERR) : '自检未通过 · 看日志');
+    } else {
+      setStats('statsDesktop', '就绪 · ' + (env.PKG || '') + ' · 现有文件夹 ' + (env.FOLDERS || 0) +
+        ' 个 / 图标 ' + (env.ICONS || 0) + ' 个 / Dock ' + (env.DOCK || 0) + ' 个');
+    }
+  } catch (e) {
+    setStats('statsDesktop', '自检失败：' + ((e && e.message) || e));
+    log('[失败] 环境自检：' + ((e && e.message) || e));
+  }
+  busy.lb = false;
+}
+
+async function lbRead() {
+  if (busy.lb) { toast('正在读取，请稍等'); return; }
+  busy.lb = true;
+  setStats('statsDesktop', '正在读取当前桌面布局…（最长 30 秒）');
+  try {
+    const out = await withTimeout(sh('sh ' + LB_SH + ' read 2>&1'), 30000, '读取桌面');
+    const rows = lbParseRows(out);
+    if (!rows.length) {
+      setStats('statsDesktop', '没读到内容 · 先点「环境自检」看看 sqlite3 / 库路径是否正常');
+      busy.lb = false;
+      return;
+    }
+    lbRows = rows;
+    const icons = rows.filter((r) => r.type === 0).length;
+    const folders = rows.filter((r) => r.type === 3).length;
+    const widgets = rows.filter((r) => r.type === 107 || r.type === 100).length;
+    setStats('statsDesktop', '已读取：图标 ' + icons + ' · 文件夹 ' + folders + ' · 部件/卡片 ' + widgets + ' · 点「生成并预览」看方案');
+    log('已读取桌面布局：' + rows.length + ' 行');
+  } catch (e) {
+    setStats('statsDesktop', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取当前桌面」重试');
+    log('[失败] 读取桌面：' + ((e && e.message) || e));
+  }
+  busy.lb = false;
+}
+
+async function lbPreview() {
+  if (!lbRows) { toast('先点「读取当前桌面」'); setStats('statsDesktop', '先点「读取当前桌面」读取布局'); return; }
+  lbPlan = lbBuildPlan(lbRows);
+  lbRenderPlan();
+  setStats('statsDesktop', '方案：新建 ' + lbPlan.folders + ' 个文件夹 · 归入 ' + lbPlan.moved +
+    ' 个应用 · 留在桌面 ' + lbPlan.rootLeft + ' 个 · 约 ' + lbPlan.pages + ' 屏');
+  log('方案已生成：文件夹 ' + lbPlan.folders + ' / 归入 ' + lbPlan.moved + ' / 桌面残留 ' + lbPlan.rootLeft +
+    ' / 原文件夹 ' + lbPlan.oldFolders);
+}
+
+async function lbWriteSql(sql) {
+  const lines = String(sql).split('\n');
+  const step = 150;
+  await sh('rm -f /data/local/tmp/wf_plan.sql');
+  for (let i = 0; i < lines.length; i += step) {
+    const part = lines.slice(i, i + step).join('\n');
+    const op = i === 0 ? '>' : '>>';
+    const out = await sh('cat ' + op + ' /data/local/tmp/wf_plan.sql <<\'WFSQL\'\n' + part + '\nWFSQL');
+    if (out && /error|denied|not found/i.test(out)) { log('[写方案] ' + out.trim()); }
+  }
+  const chk = await sh('wc -l < /data/local/tmp/wf_plan.sql');
+  log('方案 SQL 已写入：' + String(chk || '').trim() + ' 行');
+}
+
+async function lbApply() {
+  if (!lbPlan) { toast('先点「生成并预览」'); return; }
+  if (!lbEnv || !lbEnv.OK) { toast('先点「环境自检」确认可用'); setStats('statsDesktop', '先点「环境自检」'); return; }
+  const now = Date.now();
+  if (!lbArm || now - lbArm > 10000) {
+    lbArm = now;
+    $('btnLbApply').textContent = '确认写入（10 秒内再点）';
+    setStats('statsDesktop', '再点一次「确认写入」即改桌面库（会先自动备份，可回滚）');
+    setTimeout(() => { lbArm = 0; const b = $('btnLbApply'); if (b) b.textContent = '应用整理'; }, 10500);
+    return;
+  }
+  lbArm = 0;
+  $('btnLbApply').textContent = '应用整理';
+  if (busy.lb) { toast('正在执行，请稍等'); return; }
+  busy.lb = true;
+  setStats('statsDesktop', '正在写入…停桌面进程 + 写库（约 5–20 秒）');
+  try {
+    await lbWriteSql(lbPlan.sql);
+    const out = await withTimeout(sh('sh ' + LB_SH + ' apply /data/local/tmp/wf_plan.sql 2>&1'), 90000, '写入桌面库');
+    log((out || '').trim());
+    if (/^OK /m.test(out || '')) {
+      setStats('statsDesktop', '已写入 · 按 Home 键回桌面看效果；若还是旧布局，再点一次「应用整理」（首次常被残留进程回写）');
+      toast('已写入，回桌面看效果');
+      lbRows = null; lbPlan = null;
+      $('desktopList').innerHTML = '';
+    } else {
+      setStats('statsDesktop', '写入没成功 · 看日志（原库已自动备份，可点「回滚上次」）');
+    }
+  } catch (e) {
+    setStats('statsDesktop', '写入失败：' + ((e && e.message) || e) + ' · 原库已自动备份，可「回滚上次」');
+    log('[失败] 写入桌面库：' + ((e && e.message) || e));
+  }
+  busy.lb = false;
+}
+
+async function lbRollback() {
+  if (busy.lb) { toast('正在执行，请稍等'); return; }
+  const now = Date.now();
+  if (!lbArm || now - lbArm > 10000) {
+    lbArm = now;
+    $('btnLbRollback').textContent = '确认回滚（10 秒内再点）';
+    setStats('statsDesktop', '再点一次「确认回滚」用最近一次备份还原桌面库');
+    setTimeout(() => { lbArm = 0; const b = $('btnLbRollback'); if (b) b.textContent = '回滚上次'; }, 10500);
+    return;
+  }
+  lbArm = 0;
+  $('btnLbRollback').textContent = '回滚上次';
+  busy.lb = true;
+  setStats('statsDesktop', '正在回滚…');
+  try {
+    const out = await withTimeout(sh('sh ' + LB_SH + ' rollback 2>&1'), 60000, '回滚桌面库');
+    log((out || '').trim());
+    setStats('statsDesktop', /^OK /m.test(out || '') ? '已回滚到最近备份 · 按 Home 键看桌面' : '回滚没成功 · 看日志');
+    lbRows = null; lbPlan = null;
+    $('desktopList').innerHTML = '';
+  } catch (e) {
+    setStats('statsDesktop', '回滚失败：' + ((e && e.message) || e));
+  }
+  busy.lb = false;
+}
+
+$('btnLbCheck').addEventListener('click', lbEnvCheck);
+$('btnLbRead').addEventListener('click', lbRead);
+$('btnLbPlan').addEventListener('click', lbPreview);
+$('btnLbApply').addEventListener('click', lbApply);
+$('btnLbRollback').addEventListener('click', lbRollback);
+
 // ---------- 启动：只做本地初始化，不读任何东西（点按钮才加载） ----------
 {
   const hasExec = !!(KSU && typeof KSU.exec === 'function') || !!(G && typeof G.exec === 'function');
@@ -876,5 +1222,6 @@ $('backupList').addEventListener('change', () => {
   log('已就绪：不自动读取。点「刷新列表」读应用，点「加载列表」读备份用应用，点「读取备份」读备份清单。');
   refreshCombo();
   showIdleHints();
+  setStats('statsDesktop', '未读取 · 先点「环境自检」看本机能不能直接改桌面库');
 }
 })();

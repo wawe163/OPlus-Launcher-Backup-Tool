@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.1.8.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.0.zip`
 
 ---
 
@@ -39,7 +39,7 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.1.8）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.0）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
@@ -47,6 +47,8 @@
 - **应用备份**：APK + 三类私有数据 `.tar.gz`（手机无 zstd；`tar -cf - … | gzip -1` 速度优先，实测 121MB 数据 5s→2s、包大约 6%，tar 失败因 pipefail 不会留半截包），落点 `/storage/emulated/0/backup/<时间戳>/<包名>/`；工具栏 `只备 APK`、`排除缓存`（默认勾选）两个开关，tar 层级真正剔除 `cache/`、`code_cache/`、`*.clog`。
 - **应用恢复**：按备份时间戳读取，对比现装版本给出三档建议（`未安装`、`备份更新` 默认勾选；`同版本`、`现装更新` 置灰不勾），每行同时显示备份版本与现装版本；会话式安装 APK + 回写数据（force-stop → 解包 → chown → restorecon），开始前禁用、结束后恢复 ColorOS 校验 / 安全管家。
 - **性能**：一次全量 `dumpsys package` 解析并全局缓存复用（安装时间 + versionCode / versionName）；恢复页一次 shell 读完所有 `meta.json`；冻结 / 解冻与管家开关批量执行；列表 Fragment 渲染。
+- **桌面整理**：直接改 ColorOS 桌面库（`/data/user_de/0/<桌面包>/databases/launcher.db` 的 `singledesktopitems` 表），按 18 类建文件夹并固定排序（社交 → 视频 → 购物 → 音乐 → 出行 → 阅读学习 → 金融 → 办公 → 摄影 → 网络加速 → 游戏 → 应用市场 → 文件下载 → 家电遥控 → 设备检测 → 日常工具 → 玩机调试 → 其他），文件夹内按流行度 + 应用名排序；根图标 4×6 紧凑重排压缩页数；Dock、部件、卡片一律不动。流程强制：环境自检 → 读取当前桌面 → 生成并预览 → 应用（先自动备份 `launcherdb-<时间>.db` 到 `内部存储/backup`，再停桌面进程、写库、`integrity_check`、`chown`/`restorecon`/`chmod`）→ 不满意一键回滚。
+  - 前提：手机上有可执行的 `sqlite3`（先点「环境自检」，它会报 `SQLITE=` 路径；没有就提示不可用，不会动库）。
 
 ---
 
@@ -66,7 +68,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.1.8.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.2.0.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -84,7 +86,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.1.8.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.2.0.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -118,6 +120,13 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.2.0（手机端模块 · 桌面整理）
+- 新增「桌面整理」页：读 ColorOS 桌面库 → 按 18 类归文件夹 → 固定文件夹顺序（社交第一，视频/购物/音乐靠前）→ 文件夹内按流行度 + 名称排序 → 根图标 4×6 紧凑重排
+- 全流程可回退：应用前自动备份桌面库到 `内部存储/backup/launcherdb-<时间>.db`，页面「回滚上次」一键还原；写库前 `PRAGMA integrity_check`、写后 `chown`/`restorecon`/`chmod 660`，并清 `-wal/-shm/-journal`
+- 「应用整理」「回滚上次」都需二次点击确认（10 秒内再点才执行），避免误触
+- 「环境自检」先验证 `sqlite3`、桌面库路径、表结构、UID、现有文件夹数；不通过只提示不动库
+- 分类修正：`com.tencent.qqlive`（腾讯视频）不再被 `.qq` 规则误判成社交；微视归视频、喜马拉雅归音乐
 
 ### v1.1.8（手机端模块）
 - 打开模块不再自动读取：进去只显示界面，点「刷新列表」读应用列表、「加载列表」读备份用应用、「读取备份」读备份清单才真正执行（之前启动就跑 dumpsys + 全量包信息，桥接不返回就一直转圈卡住）
