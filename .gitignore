@@ -1,0 +1,20 @@
+# 备份与桌面布局回滚副本（运行后生成，不随源码发布）
+备份/
+桌面布局备份/
+GitHubHosts/hosts_backup/
+
+# 临时文件
+*.tmp
+*.log
+__pycache__/
+*.pyc
+
+# PowerShell 临时
+pa_*
+*.bak*
+
+# 系统/编辑器
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
