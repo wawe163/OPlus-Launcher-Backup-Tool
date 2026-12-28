@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.0.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.1.zip`
 
 ---
 
@@ -39,7 +39,7 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.0）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.1）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
@@ -48,6 +48,7 @@
 - **应用恢复**：按备份时间戳读取，对比现装版本给出三档建议（`未安装`、`备份更新` 默认勾选；`同版本`、`现装更新` 置灰不勾），每行同时显示备份版本与现装版本；会话式安装 APK + 回写数据（force-stop → 解包 → chown → restorecon），开始前禁用、结束后恢复 ColorOS 校验 / 安全管家。
 - **性能**：一次全量 `dumpsys package` 解析并全局缓存复用（安装时间 + versionCode / versionName）；恢复页一次 shell 读完所有 `meta.json`；冻结 / 解冻与管家开关批量执行；列表 Fragment 渲染。
 - **桌面整理**：直接改 ColorOS 桌面库（`/data/user_de/0/<桌面包>/databases/launcher.db` 的 `singledesktopitems` 表），按 18 类建文件夹并固定排序（社交 → 视频 → 购物 → 音乐 → 出行 → 阅读学习 → 金融 → 办公 → 摄影 → 网络加速 → 游戏 → 应用市场 → 文件下载 → 家电遥控 → 设备检测 → 日常工具 → 玩机调试 → 其他），文件夹内按流行度 + 应用名排序；根图标 4×6 紧凑重排压缩页数；Dock、部件、卡片一律不动。流程强制：环境自检 → 读取当前桌面 → 生成并预览 → 应用（先自动备份 `launcherdb-<时间>.db` 到 `内部存储/backup`，再停桌面进程、写库、`integrity_check`、`chown`/`restorecon`/`chmod`）→ 不满意一键回滚。
+  - **沿用布局 / 默认分组**（对应 PC 端「学习当前布局」+「替换默认分组」）：下拉选「沿用布局（保留我现在摆的）」时，优先用已存的默认分组（`内部存储/backup/wf_learned_plan.json`），没有就用当前桌面现成的文件夹名、成员与顺序，18 类规则只补没被归类的应用；同名文件夹会并进你原有的，不覆盖你的归属。选「按 18 类全部重排」则完全按规则重建。「设为默认分组」需你主动点（学当前布局存为默认），另有「清除默认分组」。
   - 前提：手机上有可执行的 `sqlite3`（先点「环境自检」，它会报 `SQLITE=` 路径；没有就提示不可用，不会动库）。
 
 ---
@@ -68,7 +69,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.2.0.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.2.1.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -86,7 +87,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.2.0.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.2.1.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -120,6 +121,13 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.2.1（手机端模块 · 桌面整理支持沿用布局）
+- 新增模式下拉：**沿用布局（默认）** / 按 18 类全部重排
+- 沿用布局 = 先摆你现有的文件夹（名字、顺序、成员都不动），18 类规则只补没归类的应用，同名文件夹并进去不覆盖
+- 「设为默认分组」把当前桌面布局学成默认（存 `内部存储/backup/wf_learned_plan.json`），换机 / 新桌面也能一键套回；「清除默认分组」可删
+- 环境自检会报告「有默认分组（N 个无）/无默认分组」；预览列表给沿用的文件夹打「沿用」标
+- 规则修正：腾讯视频曾被 `.qq` 误判成社交；微视归视频、喜马拉雅归音乐
 
 ### v1.2.0（手机端模块 · 桌面整理）
 - 新增「桌面整理」页：读 ColorOS 桌面库 → 按 18 类归文件夹 → 固定文件夹顺序（社交第一，视频/购物/音乐靠前）→ 文件夹内按流行度 + 名称排序 → 根图标 4×6 紧凑重排

@@ -915,6 +915,9 @@ let lbEnv = null;    // 环境自检结果
 let lbRows = null;   // 当前桌面行
 let lbPlan = null;   // 生成的方案
 let lbArm = 0;       // 二次确认
+let lbDefault = null;                    // 默认分组（内部存储/backup/wf_learned_plan.json）
+let lbMode = 'learned';                  // learned=沿用布局（默认分组/当前桌面）/ auto=按 18 类重排
+const LB_PLAN_FILE = BK_ROOT + '/wf_learned_plan.json';
 
 function lbPkgOf(intent) {
   const m = /component=([^\/;]+)\//.exec(intent || '');
@@ -952,7 +955,60 @@ function lbParseRows(text) {
   return out;
 }
 
-function lbBuildPlan(rows) {
+// 从当前桌面学出「文件夹名 + 成员顺序」（当前位置/归属）
+function lbLearnFolders(rows) {
+  const icons = rows.filter((r) => r.type === 0);
+  const out = [];
+  for (const f of rows.filter((r) => r.type === 3)) {
+    const name = String(f.title || '').replace(/\xa0/g, ' ').trim();
+    const mem = icons.filter((r) => r.cont === f.id && r.pkg);
+    mem.sort((a, b) => (a.rank - b.rank) || ((a.y ?? 0) - (b.y ?? 0)) || ((a.x ?? 0) - (b.x ?? 0)));
+    const pkgs = [];
+    for (const m of mem) if (pkgs.indexOf(m.pkg) < 0) pkgs.push(m.pkg);
+    out.push({ name: name || ('文件夹' + f.id), members: pkgs, id: f.id, screen: f.screen });
+  }
+  out.sort((a, b) => (a.screen - b.screen) || (a.id - b.id));
+  return out;
+}
+
+async function lbLoadDefault() {
+  const txt = await sh('cat ' + LB_PLAN_FILE + ' 2>/dev/null');
+  if (!txt || !String(txt).trim()) { lbDefault = null; return null; }
+  try {
+    const j = JSON.parse(String(txt));
+    if (j && Array.isArray(j.folders)) {
+      lbDefault = {
+        updatedAt: j.updatedAt || 0,
+        folders: j.folders.filter((f) => f && f.name && Array.isArray(f.members))
+          .map((f) => ({ name: String(f.name).replace(/\xa0/g, ' ').trim(), members: f.members.filter(Boolean) }))
+      };
+      return lbDefault;
+    }
+  } catch (e) { log('[默认分组] 解析失败：' + ((e && e.message) || e)); }
+  lbDefault = null;
+  return null;
+}
+
+async function lbSaveDefault() {
+  if (!lbRows) { toast('先点「读取当前桌面」'); return; }
+  const folders = lbLearnFolders(lbRows).filter((f) => f.members.length);
+  if (!folders.length) { setStats('statsDesktop', '当前桌面没有文件夹，没什么可学的（可以直接按 18 类重排）'); return; }
+  const doc = { updatedAt: Date.now(), source: 'current-layout', folders: folders.map((f) => ({ name: f.name, members: f.members })) };
+  await sh('mkdir -p ' + BK_ROOT + ' 2>/dev/null');
+  await sh('cat > ' + LB_PLAN_FILE + " <<'WFJ'\n" + JSON.stringify(doc, null, 1) + '\nWFJ');
+  lbDefault = { updatedAt: doc.updatedAt, folders: doc.folders };
+  setStats('statsDesktop', '已存为默认分组：' + folders.length + ' 个文件夹 · 以后「沿用布局」就用它（随时可清除）');
+  log('默认分组已保存：' + LB_PLAN_FILE);
+}
+
+async function lbClearDefault() {
+  await sh('rm -f ' + LB_PLAN_FILE);
+  lbDefault = null;
+  setStats('statsDesktop', '已清除默认分组 · 「沿用布局」将改用当前桌面上的现成归属');
+  log('默认分组已删除');
+}
+
+function lbBuildPlan(rows, learnedFolders) {
   const icons = rows.filter((r) => r.type === 0);
   const foldersOld = rows.filter((r) => r.type === 3);
   let maxId = 0;
@@ -968,10 +1024,15 @@ function lbBuildPlan(rows) {
     if (r.cont !== -101 && r.title && !titleOf[r.pkg]) titleOf[r.pkg] = r.title.replace(/\xa0/g, ' ').trim();
   }
 
+  const learned = (learnedFolders || []).filter((f) => f && f.name && f.members && f.members.length);
+  const covered = {};
+  for (const f of learned) for (const m of f.members) covered[m] = 1;
+
   const byCat = {};
   for (const pkg of Object.keys(pkgIds)) {
     const ids = pkgIds[pkg];
     if (!ids.some((id) => !dockIds[id])) continue;   // 只有 Dock 入口的包不归文件夹
+    if (covered[pkg]) continue;                      // 已由布局指定归属，不再按规则动它
     const cat = lbClassify(pkg);
     (byCat[cat] = byCat[cat] || []).push({ pkg, title: titleOf[pkg] || pkg.split('.').pop(), tier: lbTier(pkg, cat) });
   }
@@ -980,8 +1041,22 @@ function lbBuildPlan(rows) {
   }
 
   const cats = [];
+  const nameSeen = {};
+  for (const f of learned) {
+    let label = f.name;
+    if (nameSeen[label]) { let n = 2; while (nameSeen[label + n]) n++; label = label + n; }
+    nameSeen[label] = 1;
+    const items = [];
+    for (const p of f.members) if (pkgIds[p]) items.push({ pkg: p, title: titleOf[p] || p.split('.').pop() });
+    if (items.length) cats.push({ key: 'learned:' + label, label, items, fromLayout: true });
+  }
   for (const key of LB_ORDER) {
-    if (byCat[key] && byCat[key].length) cats.push({ key, label: LB_LABEL[key], items: byCat[key] });
+    if (!byCat[key] || !byCat[key].length) continue;
+    const label = LB_LABEL[key];
+    const same = cats.filter((c) => c.label === label)[0];
+    const mapped = byCat[key].map((x) => ({ pkg: x.pkg, title: x.title }));
+    if (same) same.items = same.items.concat(mapped);   // 同名：并进已有文件夹，不覆盖原归属与顺序
+    else { cats.push({ key, label, items: mapped }); nameSeen[label] = 1; }
   }
 
   const ms = Date.now();
@@ -1063,7 +1138,8 @@ function lbRenderPlan() {
     mid.className = 'mid';
     const names = c.items.slice(0, 8).map((x) => esc(x.title)).join(' · ');
     const more = c.items.length > 8 ? ' 等' : '';
-    mid.innerHTML = '<div class="name">' + esc(c.label) + '（' + c.count + '）</div>' +
+    mid.innerHTML = '<div class="name">' + esc(c.label) + '（' + c.count + '）' +
+      (c.fromLayout ? ' <span class="tag">沿用</span>' : '') + '</div>' +
       '<div class="pkg">桌面第 ' + c.screen + ' 屏 · 第 ' + (c.folderId) + ' 号文件夹</div>' +
       '<div class="desc">' + names + more + '</div>';
     li.appendChild(mid);
@@ -1088,9 +1164,11 @@ async function lbEnvCheck() {
     log((out || '').trim());
     if (!env.OK) {
       setStats('statsDesktop', env.ERR ? ('不可用：' + env.ERR) : '自检未通过 · 看日志');
+      await lbLoadDefault();
     } else {
       setStats('statsDesktop', '就绪 · ' + (env.PKG || '') + ' · 现有文件夹 ' + (env.FOLDERS || 0) +
-        ' 个 / 图标 ' + (env.ICONS || 0) + ' 个 / Dock ' + (env.DOCK || 0) + ' 个');
+        ' 个 / 图标 ' + (env.ICONS || 0) + ' 个 / Dock ' + (env.DOCK || 0) + ' 个' +
+        (lbDefault && lbDefault.folders.length ? ' · 有默认分组（' + lbDefault.folders.length + ' 个）' : ' · 无默认分组'));
     }
   } catch (e) {
     setStats('statsDesktop', '自检失败：' + ((e && e.message) || e));
@@ -1126,12 +1204,21 @@ async function lbRead() {
 
 async function lbPreview() {
   if (!lbRows) { toast('先点「读取当前桌面」'); setStats('statsDesktop', '先点「读取当前桌面」读取布局'); return; }
-  lbPlan = lbBuildPlan(lbRows);
+  const fromDefault = lbMode === 'learned' && lbDefault && lbDefault.folders && lbDefault.folders.length;
+  const learned = lbMode === 'learned'
+    ? (fromDefault ? lbDefault.folders : lbLearnFolders(lbRows))
+    : null;
+  lbPlan = lbBuildPlan(lbRows, learned);
+  lbPlan.source = learned
+    ? (fromDefault ? '默认分组（' + new Date(lbDefault.updatedAt || Date.now()).toLocaleString() + ' 学习）' : '当前桌面布局')
+    : '18 类规则';
+  lbPlan.learnedCount = learned ? learned.filter((f) => f.members && f.members.length).length : 0;
   lbRenderPlan();
-  setStats('statsDesktop', '方案：新建 ' + lbPlan.folders + ' 个文件夹 · 归入 ' + lbPlan.moved +
-    ' 个应用 · 留在桌面 ' + lbPlan.rootLeft + ' 个 · 约 ' + lbPlan.pages + ' 屏');
-  log('方案已生成：文件夹 ' + lbPlan.folders + ' / 归入 ' + lbPlan.moved + ' / 桌面残留 ' + lbPlan.rootLeft +
-    ' / 原文件夹 ' + lbPlan.oldFolders);
+  setStats('statsDesktop', '方案：' + lbPlan.folders + ' 个文件夹（沿用 ' + lbPlan.learnedCount +
+    ' 个 · 规则补 ' + (lbPlan.folders - lbPlan.learnedCount) + ' 个）· 归入 ' + lbPlan.moved +
+    ' 个应用 · 留在桌面 ' + lbPlan.rootLeft + ' 个 · 约 ' + lbPlan.pages + ' 屏 · 来源：' + lbPlan.source);
+  log('方案已生成：来源 ' + lbPlan.source + ' / 文件夹 ' + lbPlan.folders + ' / 归入 ' + lbPlan.moved +
+    ' / 桌面残留 ' + lbPlan.rootLeft + ' / 原文件夹 ' + lbPlan.oldFolders);
 }
 
 async function lbWriteSql(sql) {
@@ -1214,6 +1301,15 @@ $('btnLbRead').addEventListener('click', lbRead);
 $('btnLbPlan').addEventListener('click', lbPreview);
 $('btnLbApply').addEventListener('click', lbApply);
 $('btnLbRollback').addEventListener('click', lbRollback);
+$('cmbLbMode').addEventListener('change', (e) => {
+  lbMode = e.target.value === 'auto' ? 'auto' : 'learned';
+  lbPlan = null;
+  $('desktopList').innerHTML = '';
+  setStats('statsDesktop', lbMode === 'auto' ? '已切换：全部按 18 类重排（不沿用现成归属）'
+    : '已切换：沿用布局（优先用默认分组，没有就用当前桌面现成归属）· 点「生成并预览方案」');
+});
+$('btnLbSaveDefault').addEventListener('click', lbSaveDefault);
+$('btnLbClearDefault').addEventListener('click', lbClearDefault);
 
 // ---------- 启动：只做本地初始化，不读任何东西（点按钮才加载） ----------
 {

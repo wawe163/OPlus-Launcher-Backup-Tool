@@ -82,6 +82,14 @@
       <button id="btnLbPlan" class="btn primary">生成并预览方案</button>
     </div>
     <div class="toolbar">
+      <select id="cmbLbMode" class="select">
+        <option value="learned">沿用布局（保留我现在摆的）</option>
+        <option value="auto">按 18 类全部重排</option>
+      </select>
+      <button id="btnLbSaveDefault" class="btn">设为默认分组</button>
+      <button id="btnLbClearDefault" class="btn">清除默认分组</button>
+    </div>
+    <div class="toolbar">
       <button id="btnLbApply" class="btn danger">应用整理</button>
       <button id="btnLbRollback" class="btn">回滚上次</button>
     </div>
