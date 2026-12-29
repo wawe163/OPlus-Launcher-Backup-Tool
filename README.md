@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.0.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.1.zip`
 
 ---
 
@@ -68,7 +68,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/backup-restore-v1.4.0.zip` 传到手机。
+1. 把 `ksu-module/backup-restore-v1.4.1.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 4. **装过旧模块 `weiwei.froze` 的，先卸载旧模块再重启**（否则两个 WebUI 并存）；备份数据在 `内部存储/backup`，卸载不影响。
@@ -87,8 +87,8 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  restore.sh  launcher.sh  icons.sh
 │  ├─ webroot/index.html  style.css  app.js
-│  └─ bin/sqlite3                # 静态 aarch64 sqlite3
-├─ ksu-module/backup-restore-v1.4.0.zip   # 手机端刷入包
+│  └─ bin/sqlite3                # 静态 aarch64 sqlite3（16KB page 对齐，另带 sqlite3.4k 兜底）
+├─ ksu-module/backup-restore-v1.4.1.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -122,6 +122,17 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.4.1（手机端模块 · 按真机反馈修正）
+- **sqlite3 重做**：换成自己交叉编译的静态 aarch64 sqlite3（3.38.2，`-Wl,-z,max-page-size=16384`，16KB page 内核可执行），体积从 1.6MB 降到 0.9MB；另带 `bin/sqlite3.4k` 兜底，自检失败时会打出 `DIAG_BIN / DIAG_RUN / DIAG_RUN4K` 三行便于定位
+- **分级修正**：自己装的第三方应用单列「自装」，不再进入「可安全冻 / 推荐冻结」；「推荐优先」只把系统内置且可安全冻的置顶
+- **勿冻可勾**：勿冻项不再禁用勾选，勾选后二次确认会提示「含 N 个勿冻项，可能影响装机/调试」
+- **按档勾选**：新增 勾推荐 / 勾谨慎 / 勾勿冻 / 勾自装 / 清空勾选
+- **排序**：安装时间相同的按名称排（中文拼音序）
+- **图标**：单张限制 ≤45KB、优先 xxhdpi/xhdpi，排除自适应前景/单色/圆形层；每批只取 3 个并对没取到的逐个补一次，避免一次回传过大被截断
+- **进度显示**：读取应用各阶段之间让出主线程，进度条与文字能真正刷新
+- **右侧滑条**：改成只在滑块上拖动（pointer capture），去掉全局 touchmove 拦截与高频滚动回调，拖完不再锁住列表滚动
+- **空列表提示**：未读取时列表里显示提示行，不再是一片空白
 
 ### v1.4.0（手机端模块 · 重写版，模块 id 改为 `weiwei.backup`）
 - **整包重写**：删掉全部旧版本兼容分支（不再 `import('kernelsu')`、不再探测四种 exec 调用约定、不再走 `pm` API、不再试 `ksu://icon` 图标协议），只保留现代管理器可用的 `globalThis.ksu.exec` 单通道 + base64 单行回传

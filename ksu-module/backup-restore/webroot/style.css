@@ -96,10 +96,17 @@ body {
   box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: 16px; color: #333; flex: 0 0 auto;
 }
 .rail-btn:active { background: #dfe6f7; }
-#railTrack { flex: 1 1 auto; width: 28px; background: rgba(0,0,0,.08); border-radius: 14px; position: relative; }
-#railThumb { position: absolute; left: 2px; width: 24px; min-height: 44px; background: #2f6fed; border-radius: 12px; opacity: .8; }
+#railTrack { flex: 1 1 auto; width: 28px; background: rgba(0,0,0,.08); border-radius: 14px; position: relative; pointer-events: none; }
+#railThumb {
+  position: absolute; left: 2px; width: 24px; min-height: 44px; background: #2f6fed; border-radius: 12px;
+  opacity: .8; pointer-events: auto; touch-action: none;
+}
+.rail.dragging #railThumb { opacity: 1; }
 #railThumb.drag { opacity: 1; }
 
 .input-wrap { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .input-wrap input { flex: 1; min-width: 0; margin: 0; }
 .btn.tiny.hidden { display: none; }
+
+.tag.user { background: #e8eefc; color: #3d5a80; }
+.empty-row { list-style: none; color: #999; font-size: 12px; text-align: center; padding: 18px 0; }

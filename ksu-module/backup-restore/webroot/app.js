@@ -98,6 +98,9 @@ function withTimeout(p, ms, label) {
     new Promise((_, rej) => setTimeout(() => rej(new Error((label || '操作') + '超时')), ms))
   ]);
 }
+function tick(ms) {
+  return new Promise((r) => setTimeout(r, ms || 16));
+}
 function debounce(fn, ms) {
   let t = 0;
   return function () { clearTimeout(t); t = setTimeout(() => fn.apply(this, arguments), ms); };
@@ -117,10 +120,11 @@ const CAUTION = /wallpaper|themestore|theme|font|calendar|clock|alarm|note|calcu
 
 function tierOf(pkg, isSystem) {
   if (CRITICAL.test(pkg)) return 'critical';
-  if (!isSystem) return 'safe';
-  return 'caution';
+  if (!isSystem) return 'user';          // 自己装的第三方：不进推荐
+  if (CAUTION.test(pkg)) return 'caution';
+  return 'safe';
 }
-const TIER_TEXT = { safe: '可安全冻', caution: '谨慎', critical: '勿冻' };
+const TIER_TEXT = { safe: '可安全冻', caution: '谨慎', critical: '勿冻', user: '自装' };
 
 // ---------- 应用名 / 内置名表 ----------
 const DESC = {
@@ -465,29 +469,34 @@ async function hydrateIcons(pkgs) {
   for (const p of pkgs) {
     if (!p || seen[p] || iconCache.has(p)) continue;
     seen[p] = 1; need.push(p);
-    if (need.length >= 10) break;
+    if (need.length >= 3) break;
   }
   if (!need.length) return;
   need.forEach((p) => iconCache.set(p, ''));
-  const out = await sh('sh ' + MOD_DIR + '/scripts/icons.sh ' + need.join(' '));
-  const got = {};
-  String(out || '').split('\n').forEach((line) => {
-    const i = line.indexOf('\t');
-    if (i <= 0) return;
-    const p = line.slice(0, i).trim();
-    const b = line.slice(i + 1).replace(/\s+/g, '');
-    if (!p || b.length < 200) return;
-    got[p] = 'data:image/' + (b.startsWith('UklGR') ? 'webp' : (b.startsWith('/9j') ? 'jpeg' : 'png')) + ';base64,' + b;
-  });
-  need.forEach((p) => {
-    const url = got[p] || '';
-    iconCache.set(p, url);
-    if (url) idbPut(p, url);
-  });
+  await fillIcons(need);
   document.querySelectorAll('.icon[data-pkg]').forEach((el) => {
     const url = iconCache.get(el.dataset.pkg);
     if (url && !el.querySelector('img')) setIconImg(el, url);
   });
+}
+
+async function fillIcons(list) {
+  const p = list.filter(Boolean).slice(0, 3);
+  if (!p.length) return 0;
+  const out = await sh('sh ' + MOD_DIR + '/scripts/icons.sh ' + p.join(' '));
+  let got = 0;
+  String(out || '').split('\n').forEach((line) => {
+    const i = line.indexOf('\t');
+    if (i <= 0) return;
+    const pkg = line.slice(0, i).trim();
+    const b = line.slice(i + 1).replace(/\s+/g, '');
+    if (!pkg || b.length < 200) return;
+    const url = 'data:image/' + (b.startsWith('UklGR') ? 'webp' : (b.startsWith('/9j') ? 'jpeg' : 'png')) + ';base64,' + b;
+    iconCache.set(pkg, url);
+    idbPut(pkg, url);
+    got++;
+  });
+  return got;
 }
 
 // ---------- 安装时间 / 版本：dumpsys 一次解析，缓存 24 小时 ----------
@@ -526,14 +535,19 @@ let sortMode = PREF.sort || 'timeDesc';
 let currentStamp = '';
 
 async function buildAllApps(prog) {
+  if (prog) prog(6);
+  await tick();
   const out = await sh('pm list packages -u');
   const pkgs = String(out || '').split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean);
   if (prog) prog(25);
+  await tick();
   const sysSet = new Set(String(await sh('pm list packages -s -u') || '').split(/\r?\n/)
     .map((s) => s.replace('package:', '').trim()).filter(Boolean));
   if (prog) prog(45);
+  await tick();
   const meta = await loadDumpMeta();
   if (prog) prog(75);
+  await tick();
   const disabled = new Set(String(await sh('pm list packages -d') || '').split(/\r?\n/)
     .map((s) => s.replace('package:', '').trim()).filter(Boolean));
   if (prog) prog(92);
@@ -557,7 +571,34 @@ function renderChunked(key, ulId, items, itemFn, iconPkgs) {
   const ul = $(ulId);
   ul.innerHTML = '';
   lists[key] = { ul, items, idx: 0, itemFn };
+  if (!items.length) {
+    const li = document.createElement('li');
+    li.className = 'empty-row';
+    li.textContent = '这里还没有数据 · 点上面的读取按钮';
+    ul.appendChild(li);
+    return;
+  }
   appendChunk(key, iconPkgs);
+  retryIcons(key);
+}
+
+async function retryIcons(key) {
+  const st = lists[key];
+  if (!st) return;
+  const miss = [];
+  for (const a of st.items.slice(0, st.idx)) {
+    if (a && a.pkg && !iconCache.get(a.pkg)) miss.push(a.pkg);
+    if (miss.length >= 4) break;
+  }
+  if (!miss.length) return;
+  for (const p of miss) {
+    if (iconCache.get(p)) continue;
+    await fillIcons([p]);
+  }
+  document.querySelectorAll('.icon[data-pkg]').forEach((el) => {
+    const url = iconCache.get(el.dataset.pkg);
+    if (url && !el.querySelector('img')) setIconImg(el, url);
+  });
 }
 function appendChunk(key, iconPkgs) {
   const st = lists[key];
@@ -585,15 +626,18 @@ function appendMore() {
   }
 }
 
-const TIER_RANK = { safe: 0, caution: 1, critical: 2 };
+const TIER_RANK = { safe: 0, caution: 1, user: 2, critical: 3 };
+function byName(a, b) { return a.label.localeCompare(b.label, 'zh'); }
 function sortApps(list) {
   const arr = [...list];
-  if (sortMode === 'timeDesc') arr.sort((a, b) => (b.installTime || '').localeCompare(a.installTime || ''));
-  else if (sortMode === 'timeAsc') arr.sort((a, b) => (a.installTime || '').localeCompare(b.installTime || ''));
-  else if (sortMode === 'safeFirst') {
+  if (sortMode === 'timeDesc') {
+    arr.sort((a, b) => (b.installTime || '').localeCompare(a.installTime || '') || byName(a, b));
+  } else if (sortMode === 'timeAsc') {
+    arr.sort((a, b) => (a.installTime || '').localeCompare(b.installTime || '') || byName(a, b));
+  } else if (sortMode === 'safeFirst') {
     arr.sort((a, b) => (TIER_RANK[a.tier] - TIER_RANK[b.tier]) ||
-      (b.installTime || '').localeCompare(a.installTime || ''));
-  } else arr.sort((a, b) => a.label.localeCompare(b.label, 'zh'));
+      (b.installTime || '').localeCompare(a.installTime || '') || byName(a, b));
+  } else arr.sort(byName);
   return arr;
 }
 const SORT_TEXT = { timeDesc: '排序：时间↓', safeFirst: '排序：推荐优先', timeAsc: '排序：时间↑', name: '排序：名称' };
@@ -656,8 +700,7 @@ function freezeItem(a) {
   const li = document.createElement('li');
   li.className = 'app-item' + (a.state === 'disabled' ? ' disabled-item' : '');
   const cb = document.createElement('input');
-  cb.type = 'checkbox'; cb.dataset.pkg = a.pkg;
-  cb.disabled = a.tier === 'critical'; cb.checked = !!a.checked;
+  cb.type = 'checkbox'; cb.dataset.pkg = a.pkg; cb.checked = !!a.checked;
   cb.addEventListener('change', () => {
     const x = apps.find((y) => y.pkg === a.pkg);
     if (x) x.checked = cb.checked;
@@ -686,11 +729,11 @@ function renderFreeze() {
 }
 
 function refreshFreezeStats() {
-  const c = { safe: 0, caution: 0, critical: 0 };
+  const c = { safe: 0, caution: 0, critical: 0, user: 0 };
   apps.forEach((a) => c[a.tier]++);
   const sel = checkedIn('#freezeList').length;
   setStats('statsFreeze', apps.length
-    ? `共 ${apps.length} 个 · 可安全冻 ${c.safe} · 谨慎 ${c.caution} · 勿冻 ${c.critical}` + (sel ? ` · 已勾选 ${sel}` : '')
+    ? `共 ${apps.length} 个 · 可安全冻 ${c.safe} · 谨慎 ${c.caution} · 勿冻 ${c.critical} · 自装 ${c.user}` + (sel ? ` · 已勾选 ${sel}` : '')
     : '未读取 · 点「全量重扫」');
 }
 
@@ -745,7 +788,8 @@ async function applyFreeze(action) {
     armApply = { t: Date.now(), key };
     $('btnDisable').textContent = action === 'disable' ? '再点确认冻结' : '冻结勾选';
     $('btnEnable').textContent = action === 'enable' ? '再点确认解冻' : '解冻勾选';
-    setStats('statsFreeze', `再点一次确认${act} ${sel.length} 个（8 秒内）`);
+    const risk = apps.filter((a) => sel.includes(a.pkg) && a.tier === 'critical').length;
+    setStats('statsFreeze', `再点一次确认${act} ${sel.length} 个（8 秒内）` + (risk ? ` · 含 ${risk} 个勿冻项，可能影响装机/调试` : ''));
     setTimeout(() => {
       armApply.t = 0;
       $('btnDisable').textContent = '冻结勾选';
@@ -784,6 +828,16 @@ async function applyFreeze(action) {
 
 function checkedIn(ulId) {
   return [...document.querySelectorAll(`${ulId} input[type=checkbox]:checked`)].map((c) => c.dataset.pkg);
+}
+
+function pickTier(tier) {
+  document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => {
+    const a = apps.find((x) => x.pkg === cb.dataset.pkg);
+    cb.checked = !!a && tier !== 'none' && a.tier === tier;
+    if (a) a.checked = cb.checked;
+  });
+  refreshFreezeStats();
+  if (tier !== 'none') toast('已勾选「' + (TIER_TEXT[tier] || tier) + '」');
 }
 
 // ================= 分组 / 清单 =================
@@ -825,9 +879,9 @@ function loadProfile() {
   if (!name || !ps[name]) { toast('请先选择分组'); return; }
   const want = new Set(ps[name]);
   document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => {
-    cb.checked = want.has(cb.dataset.pkg) && !cb.disabled;
+    cb.checked = want.has(cb.dataset.pkg);
   });
-  apps.forEach((a) => { a.checked = want.has(a.pkg) && a.tier !== 'critical'; });
+  apps.forEach((a) => { a.checked = want.has(a.pkg); });
   refreshFreezeStats();
   toast(`已载入「${name}」`);
 }
@@ -879,9 +933,9 @@ async function doImport() {
   if (!pkgs.length) { toast('清单为空或格式不对'); return; }
   const want = new Set(pkgs);
   document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => {
-    cb.checked = want.has(cb.dataset.pkg) && !cb.disabled;
+    cb.checked = want.has(cb.dataset.pkg);
   });
-  apps.forEach((a) => { a.checked = want.has(a.pkg) && a.tier !== 'critical'; });
+  apps.forEach((a) => { a.checked = want.has(a.pkg); });
   refreshFreezeStats();
   $('importRow').classList.add('hidden');
   toast(`导入 ${pkgs.length} 个，已勾选`);
@@ -1870,8 +1924,8 @@ $('btnClearSearch').addEventListener('click', () => {
   renderFreeze();
 });
 $('chkAll').addEventListener('change', (e) => {
-  document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => { if (!cb.disabled) cb.checked = e.target.checked; });
-  apps.forEach((a) => { a.checked = e.target.checked && a.tier !== 'critical'; });
+  document.querySelectorAll('#freezeList input[type=checkbox]').forEach((cb) => { cb.checked = e.target.checked; });
+  apps.forEach((a) => { a.checked = e.target.checked; });
   refreshFreezeStats();
 });
 $('btnState').addEventListener('click', refreshStateOnly);
@@ -1883,6 +1937,11 @@ $('btnSort').addEventListener('click', () => {
   $('btnSort').textContent = SORT_TEXT[sortMode];
   renderFreeze();
 });
+$('btnPickSafe').addEventListener('click', () => pickTier('safe'));
+$('btnPickCaution').addEventListener('click', () => pickTier('caution'));
+$('btnPickCritical').addEventListener('click', () => pickTier('critical'));
+$('btnPickUser').addEventListener('click', () => pickTier('user'));
+$('btnPickNone').addEventListener('click', () => pickTier('none'));
 $('btnSaveProfile').addEventListener('click', saveProfile);
 $('btnLoadProfile').addEventListener('click', loadProfile);
 $('btnExport').addEventListener('click', exportList);
@@ -1973,7 +2032,12 @@ $('btnLogSave').addEventListener('click', async () => {
 $('btnLogClear').addEventListener('click', () => { $('log').textContent = ''; });
 
 // 滚动到底自动续渲染 + 右侧滑条
-window.addEventListener('scroll', () => { appendMore(); scheduleRail(); }, { passive: true });
+let scrollTimer = 0;
+window.addEventListener('scroll', () => {
+  scheduleRail();
+  if (scrollTimer) return;
+  scrollTimer = setTimeout(() => { scrollTimer = 0; appendMore(); }, 120);
+}, { passive: true });
 
 // ================= 诊断 =================
 async function probeBridge() {
@@ -1989,8 +2053,11 @@ async function probeBridge() {
 }
 
 // ================= 右侧滑条 =================
-let railSyncTimer = 0;
-function scheduleRail() { clearTimeout(railSyncTimer); railSyncTimer = setTimeout(syncRail, 60); }
+let railRaf = 0, railDrag = null;
+function scheduleRail() {
+  if (railRaf) return;
+  railRaf = requestAnimationFrame(() => { railRaf = 0; syncRail(); });
+}
 function syncRail() {
   const rail = $('rail'), track = $('railTrack'), thumb = $('railThumb');
   if (!rail || !track || !thumb) return;
@@ -2006,27 +2073,41 @@ function syncRail() {
 (function bindRail() {
   const rail = $('rail'), track = $('railTrack'), thumb = $('railThumb'), up = $('railUp'), down = $('railDown');
   if (!rail || !track || !thumb) return;
-  const step = (d) => window.scrollBy({ top: d * window.innerHeight * 0.8, behavior: 'smooth' });
+  const step = (d) => window.scrollBy(0, Math.round(window.innerHeight * 0.8) * d);
   up.addEventListener('click', () => step(-1));
   down.addEventListener('click', () => step(1));
-  let dragging = false;
-  const moveTo = (y) => {
+  const jump = (clientY) => {
     const r = track.getBoundingClientRect();
-    const th = thumb.offsetHeight;
+    const th = thumb.offsetHeight || 44;
     const span = Math.max(1, r.height - th);
-    const ratio = Math.min(1, Math.max(0, (y - r.top - th / 2) / span));
+    const ratio = Math.min(1, Math.max(0, (clientY - r.top - th / 2) / span));
     const docH = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
     window.scrollTo(0, ratio * Math.max(0, docH - window.innerHeight));
   };
-  const begin = (e, y) => { dragging = true; thumb.classList.add('drag'); moveTo(y); e.preventDefault(); };
-  thumb.addEventListener('touchstart', (e) => begin(e, e.touches[0].clientY), { passive: false });
-  thumb.addEventListener('pointerdown', (e) => begin(e, e.clientY));
-  window.addEventListener('touchmove', (e) => { if (dragging) { moveTo(e.touches[0].clientY); e.preventDefault(); } }, { passive: false });
-  window.addEventListener('pointermove', (e) => { if (dragging) moveTo(e.clientY); });
-  const end = () => { dragging = false; thumb.classList.remove('drag'); };
-  window.addEventListener('touchend', end);
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
+  thumb.addEventListener('pointerdown', (e) => {
+    if (railDrag) return;
+    railDrag = e.pointerId;
+    try { thumb.setPointerCapture(e.pointerId); } catch (err) { }
+    thumb.classList.add('drag');
+    rail.classList.add('dragging');
+    jump(e.clientY);
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (railDrag !== e.pointerId) return;
+    jump(e.clientY);
+  });
+  const end = (e) => {
+    if (railDrag == null) return;
+    try { thumb.releasePointerCapture(railDrag); } catch (err) { }
+    railDrag = null;
+    thumb.classList.remove('drag');
+    rail.classList.remove('dragging');
+  };
+  thumb.addEventListener('pointerup', end);
+  thumb.addEventListener('pointercancel', end);
+  thumb.addEventListener('lostpointercapture', end);
   window.addEventListener('resize', scheduleRail);
 })();
 

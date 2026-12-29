@@ -22,7 +22,7 @@ PKGS="com.android.launcher com.oplus.launcher com.android.launcher3 com.oppo.lau
 
 find_sqlite() {
   # 逐个候选实际跑一次 --version，能跑才算（模块自带的 bin/sqlite3 是静态 aarch64，优先级最高）
-  for b in "$MOD_DIR/bin/sqlite3" /data/adb/ksu/bin/sqlite3 /data/adb/magisk/sqlite3 \
+  for b in "$MOD_DIR/bin/sqlite3" "$MOD_DIR/bin/sqlite3.4k" /data/adb/ksu/bin/sqlite3 /data/adb/magisk/sqlite3 \
            $(ls /data/adb/modules/*/bin/sqlite3 /data/adb/modules/*/system/bin/sqlite3 2>/dev/null) \
            /system/bin/sqlite3 /system/xbin/sqlite3 /system/bin/toybox-sqlite3; do
     if [ -x "$b" ] && [ -n "$("$b" --version 2>/dev/null)" ]; then
@@ -91,7 +91,10 @@ cmd_check() {
   echo "PKG=$PKG"
   echo "UID=$(file_uid "$DB")"
   if [ -z "$SQ" ]; then
-    echo "ERR=未找到 sqlite3（模块 bin/sqlite3 缺失或不可执行）"
+    echo "DIAG_BIN=$(ls -l "$MOD_DIR/bin/sqlite3" 2>/dev/null | awk '{print $1" "$5}')"
+    echo "DIAG_RUN=$("$MOD_DIR/bin/sqlite3" --version 2>&1 | head -1)"
+    echo "DIAG_RUN4K=$("$MOD_DIR/bin/sqlite3.4k" --version 2>&1 | head -1)"
+    echo "ERR=未找到可用的 sqlite3（模块自带执行失败，系统也没有）"
     return 1
   fi
   SQVER=$("$SQ" --version 2>&1 | head -1)
