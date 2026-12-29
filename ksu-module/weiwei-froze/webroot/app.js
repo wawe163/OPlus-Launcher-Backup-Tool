@@ -142,6 +142,15 @@ async function pmInfos(pkgs) {
 // ---------- 加载辅助：点击才加载 + 超时 + 防重复 ----------
 const busy = {};
 function setStats(id, txt) { const el = $(id); if (el) el.textContent = txt; }
+
+// 进度条：setProg('Freeze', 40) 显示，setProg('Freeze', null) 隐藏
+function setProg(which, pct) {
+  const wrap = $('barWrap' + which), inner = $('bar' + which);
+  if (!wrap || !inner) return;
+  if (pct == null) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  inner.style.width = Math.max(2, Math.min(100, pct)) + '%';
+}
 function withTimeout(p, ms, label) {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -157,9 +166,9 @@ function withTimeout(p, ms, label) {
   });
 }
 function showIdleHints() {
-  if (!apps.length) setStats('statsFreeze', '未加载 · 点右上角「刷新列表」读取应用（首次约几秒）');
-  if (!backupApps.length) setStats('statsBackup', '未加载 · 点「加载列表」读取应用');
-  if (!restoreApps.length) setStats('statsRestore', '未加载 · 点「读取备份」读取备份清单');
+  if (!apps.length) setStats('statsFreeze', '未读取 · 点「刷新列表」');
+  if (!backupApps.length) setStats('statsBackup', '未读取 · 点「加载列表」');
+  if (!restoreApps.length) setStats('statsRestore', '未读取 · 点「读取备份」');
 }
 
 // ---------- 常量 ----------
@@ -264,6 +273,167 @@ const DESC = {
   'com.xiachufang': '美食菜谱（下厨房）'
 };
 
+// 真实应用名（DESC 里没写中文名的、包名看不出人话的，补在这里）
+const NAMES = {
+  'dev.izumi.appopsnext': 'AppOpsNext',
+  'com.vmos.pro': 'VMOS Pro',
+  'com.ss.android.article.video': '西瓜视频',
+  'org.lsposed.daemon': 'LSPosed',
+  'org.lsposed.manager': 'LSPosed',
+  'com.neusoft.smartcity.henan': '智慧河南',
+  'com.android.chrome': 'Chrome',
+  'com.microsoft.emmx': 'Edge',
+  'mark.via': 'Via',
+  'bin.mt.plus': 'MT 管理器',
+  'me.shizuku.privileged.api': 'Shizuku',
+  'me.weishu.kernelsu': 'KernelSU',
+  'li.songe.gkd': 'GKD',
+  'com.absinthe.libchecker': 'LibChecker',
+  'com.aefyr.sai': 'SAI',
+  'com.finalwire.aida64': 'AIDA64',
+  'org.swiftapps.swiftbackup': 'Swift Backup',
+  'com.keramidas.TitaniumBackup': '钛备份',
+  'me.piebridge.brevent': '黑域',
+  'com.estrongs.android.pop': 'ES 文件浏览器',
+  'com.speedsoftware.rootexplorer': 'RE 管理器',
+  'com.termux': 'Termux',
+  'com.github.android': 'GitHub',
+  'org.mozilla.firefox': 'Firefox',
+  'com.google.android.gms': '谷歌服务',
+  'com.google.android.gsf': '谷歌服务框架',
+  'com.android.vending': 'Google Play',
+  'com.eg.android.AlipayGphone': '支付宝',
+  'com.tencent.mm': '微信',
+  'com.tencent.mobileqq': 'QQ',
+  'com.taobao.taobao': '淘宝',
+  'com.jingdong.app.mall': '京东',
+  'com.xunmeng.pinduoduo': '拼多多',
+  'com.sankuai.meituan': '美团',
+  'com.autonavi.minimap': '高德地图',
+  'com.baidu.BaiduMap': '百度地图',
+  'com.douban.frodo': '豆瓣',
+  'com.sina.weibo': '微博',
+  'com.zhihu.android': '知乎',
+  'com.ss.android.ugc.aweme': '抖音',
+  'com.smile.gifmaker': '快手',
+  'tv.danmaku.bili': '哔哩哔哩',
+  'com.netease.cloudmusic': '网易云音乐',
+  'cn.kuwo.player': '酷我音乐',
+  'com.ximalaya.ting.android': '喜马拉雅',
+  'cn.wps.moffice_eng': 'WPS Office',
+  'com.quark.browser': '夸克',
+  'com.UCMobile': 'UC 浏览器',
+  'com.baidu.searchbox': '百度',
+  'com.tencent.android.qqdownloader': '应用宝',
+  'com.coolapk.market': '酷安',
+  'com.taptap': 'TapTap',
+  'com.luna.music': '汽水音乐',
+  'com.kugou.android': '酷狗音乐',
+  'com.qiyi.video': '爱奇艺',
+  'com.tencent.qqlive': '腾讯视频',
+  'com.youku.phone': '优酷',
+  'com.hunantv.imgo.activity': '芒果 TV',
+  'com.alibaba.android.rimet': '钉钉',
+  'com.tencent.wework': '企业微信',
+  'com.unionpay': '云闪付',
+  'com.icbc': '工商银行',
+  'com.chinamworld.main': '建设银行',
+  'com.cmbchina.ccd.pluto.cmbActivity': '招商银行',
+  'com.achievo.vipshop': '唯品会',
+  'com.dianping.v1': '大众点评',
+  'com.ctrip.ct': '携程',
+  'com.MobileTicket': '铁路 12306',
+  'com.Qunar': '去哪儿',
+  'com.taobao.trip': '飞猪',
+  'com.sdu.didi.psnger': '滴滴出行',
+  'com.shizhuang.duapp': '得物',
+  'com.xingin.xhs': '小红书',
+  'com.lemon.lv': '剪映',
+  'com.jianying': '剪映',
+  'com.mt.mtxx.mtxx': '美图秀秀',
+  'com.gorgeous.lite': '轻颜相机',
+  'com.ss.android.ugc.live': '抖音直播',
+  'com.dragon.read': '番茄小说',
+  'com.qidian.QDReader': '起点读书',
+  'com.ophone.reader.ui': '阅读',
+  'com.tencent.weread': '微信读书',
+  // ColorOS / 系统应用
+  'com.oplus.camera': '相机',
+  'com.oplus.gallery': '相册',
+  'com.oplus.music': '音乐',
+  'com.oplus.video': '视频',
+  'com.heytap.music': '欢太音乐',
+  'com.salt.music': '汽水音乐',
+  'com.coloros.alarmclock': '时钟',
+  'com.coloros.calculator': '计算器',
+  'com.coloros.gallery3d': '相册',
+  'com.coloros.filemanager': '文件管理',
+  'com.coloros.screenrecorder': '录屏',
+  'com.coloros.safecenter': '安全中心',
+  'com.coloros.weather2': '天气',
+  'com.oplus.themestore': '主题商店',
+  'com.heytap.themestore': '主题商店',
+  'com.heytap.market': '软件商店',
+  'com.oplus.phonemanager': '手机管家',
+  'com.coloros.phonemanager': '手机管家',
+  'com.oplus.appdetail': '应用详情',
+  'com.android.settings': '设置',
+  'com.android.dialer': '拨号',
+  'com.android.contacts': '联系人',
+  'com.android.mms': '信息',
+  'com.android.camera': '相机',
+  'com.android.camera2': '相机',
+  'com.android.gallery3d': '相册',
+  'com.android.calculator2': '计算器',
+  'com.android.deskclock': '时钟',
+  'com.android.calendar': '日历',
+  'com.android.documentsui': '文件',
+  'com.android.launcher': '桌面',
+  'com.android.systemui': '系统界面',
+  'com.android.phone': '电话服务',
+  'com.android.bluetooth': '蓝牙',
+  'com.android.nfc': 'NFC',
+  'com.android.providers.media': '媒体存储',
+  'com.android.packageinstaller': '安装器',
+  'com.android.permissioncontroller': '权限管理',
+  'com.android.shell': 'Shell',
+  'com.google.android.apps.maps': '谷歌地图',
+  'com.google.android.gm': 'Gmail',
+  'com.google.android.apps.photos': '谷歌相册',
+  'com.google.android.inputmethod.latin': 'Gboard',
+  'com.google.android.apps.translate': '谷歌翻译',
+  'com.android.printspooler': '打印服务'
+};
+
+const GENERIC_SEG = new Set(['com', 'cn', 'org', 'net', 'app', 'apps', 'android', 'mobile', 'client', 'phone',
+  'pro', 'plus', 'lite', 'hd', 'pad', 'free', 'dev', 'io', 'me', 'co', 'tv', 'inc', 'game', 'service',
+  'services', 'sdk', 'demo', 'release', 'beta', 'test', 'activity', 'main', 'v1', 'v2']);
+
+function nameFromDesc(pkg) {
+  const d = DESC[pkg];
+  if (!d) return '';
+  const m = d.match(/（([^）]+)）/);
+  return m ? m[1] : d;
+}
+
+function prettyName(pkg) {
+  const segs = String(pkg || '').split('.').filter(Boolean);
+  const pick = [];
+  for (let i = segs.length - 1; i >= 0 && pick.length < 2; i--) {
+    const s = segs[i];
+    const low = s.toLowerCase();
+    if (GENERIC_SEG.has(low) || /^\d+$/.test(s) || s.length < 3) continue;
+    pick.unshift(s);
+    if (s.length >= 5) break;
+  }
+  const base = pick.join(' ') || segs[segs.length - 1] || pkg || '';
+  return base.replace(/[_.\-]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase()).trim();
+}
+
+function nameOf(pkg) {
+  return NAMES[pkg] || nameFromDesc(pkg) || prettyName(pkg);
+}
+
 function descOf(pkg, isSystem) {
   if (DESC[pkg]) return DESC[pkg];
   if (/camera|gallery|photo|album/.test(pkg)) return '相机/相册';
@@ -275,7 +445,14 @@ function descOf(pkg, isSystem) {
   if (/game|emu/.test(pkg)) return '游戏/模拟器';
   if (/health|fit|sports/.test(pkg)) return '健康运动';
   if (/settings|config/.test(pkg)) return '系统设置';
-  return isSystem ? '系统组件' : '第三方应用';
+  return '';
+}
+
+// 列表项中段：名称 + 包名（+ 有意义的用途说明，没意义就不显示）
+function midHtml(a) {
+  const d = descOf(a.pkg, a.isSystem);
+  return `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div>` +
+    (d ? `<div class="desc">${esc(d)}</div>` : '');
 }
 
 // ---------- 工具 ----------
@@ -349,34 +526,104 @@ function stampNow() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+// ---------- 图标：管理器图标协议 → APK 内取图标 → 中文名首字 ----------
 let iconObserver = null;
+const ICON_SCHEMES = ['ksu://icon/', 'mui://icon/'];
+let unzipOK = null;                       // APK 取图标是否可行（本机有无 unzip）
+const iconCache = Object.create(null);    // pkg -> 图标地址（'' 表示确认取不到）
+
+function probeImage(src, timeoutMs) {
+  return new Promise((resolve) => {
+    const im = new Image();
+    let done = false;
+    const fin = (v) => { if (done) return; done = true; im.onload = im.onerror = null; resolve(v); };
+    im.onload = () => fin(im.naturalWidth > 1);
+    im.onerror = () => fin(false);
+    setTimeout(() => fin(false), timeoutMs || 900);
+    try { im.src = src; } catch (e) { fin(false); }
+  });
+}
+
+async function apkIconUrl(pkg) {
+  if (unzipOK === false) return '';
+  try {
+    if (unzipOK === null) {
+      unzipOK = !!(await sh('command -v unzip 2>/dev/null')).trim();
+      if (!unzipOK) return '';
+    }
+    const pth = (await sh('pm path ' + pkg + ' 2>/dev/null')).trim();
+    const m = pth.match(/package:(\S+\.apk)/);
+    if (!m) return '';
+    const apk = m[1];
+    const lst = (await sh('unzip -l "' + apk + '" 2>/dev/null | grep -iE "ic_launcher[^/]*\\.(png|webp)$"')).trim();
+    if (!lst) return '';
+    // 从清单里挑一张大小合适的：优先 xxhdpi/xxxhdpi，其次体积 <40KB 的最大一张
+    let entry = '';
+    const rows = lst.split(/\r?\n/).map((l) => {
+      const m = l.trim().match(/^(\d+)\s+\S+\s+\S+\s+(.+)$/);
+      return m ? { size: parseInt(m[1], 10), name: m[2] } : null;
+    }).filter(Boolean)
+      .filter((r) => /\.(png|webp)$/i.test(r.name) && !/_foreground|_monochrome|_background/i.test(r.name));
+    if (!rows.length) return '';
+    let pool = [];
+    for (const d of ['xxhdpi', 'xhdpi', 'xxxhdpi', 'hdpi']) {
+      pool = rows.filter((r) => r.name.toLowerCase().includes(d));
+      if (pool.length) break;
+    }
+    if (!pool.length) pool = rows.filter((r) => r.size < 40000);
+    if (!pool.length) pool = rows;
+    entry = pool.sort((a, b) => b.size - a.size)[0].name;
+    if (!entry) return '';
+    const b64 = (await sh('unzip -p "' + apk + '" "' + entry + '" 2>/dev/null | base64 -w0')).replace(/\s+/g, '');
+    if (b64.length < 200 || b64.length > 400000) return '';
+    return 'data:image/' + (/\.webp$/i.test(entry) ? 'webp' : 'png') + ';base64,' + b64;
+  } catch (e) { return ''; }
+}
+
 function makeIcon(pkg, label) {
   const icon = document.createElement('div');
   icon.className = 'icon';
+  const letter = String(label || pkg).replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').slice(0, 1).toUpperCase() || '?';
   const fallback = () => {
-    if (icon.querySelector('img')) icon.innerHTML = '';
-    if (!icon.textContent) {
-      icon.textContent = (label || pkg).slice(0, 1).toUpperCase();
-      icon.style.background = colorHash(pkg);
-    }
+    if (icon.dataset.imgOk === '1') return;
+    icon.innerHTML = '';
+    icon.textContent = letter;
+    icon.style.background = colorHash(pkg);
   };
-  if (!getPm() || typeof IntersectionObserver === 'undefined') { fallback(); return icon; }
-  const img = document.createElement('img');
-  img.alt = '';
-  img.onerror = fallback;
-  img.dataset.ksuIcon = pkg;
+  const showImg = (src) => {
+    const im = document.createElement('img');
+    im.alt = '';
+    im.onload = () => { icon.dataset.imgOk = '1'; icon.style.background = 'transparent'; };
+    im.onerror = () => { icon.dataset.imgOk = ''; fallback(); };
+    im.src = src;
+    icon.innerHTML = '';
+    icon.appendChild(im);
+  };
+  const start = async () => {
+    if (started) return;
+    started = true;
+    if (pkg in iconCache) { if (iconCache[pkg]) showImg(iconCache[pkg]); return; }
+    for (const sc of ICON_SCHEMES) {
+      if (await probeImage(sc + pkg, 900)) { iconCache[pkg] = sc + pkg; showImg(sc + pkg); return; }
+    }
+    const b64 = await apkIconUrl(pkg);
+    iconCache[pkg] = b64 || '';
+    if (b64) showImg(b64);
+  };
+  let started = false;
+  fallback();
+  if (typeof IntersectionObserver === 'undefined') { start(); return icon; }
+  icon.__start = start;
   if (!iconObserver) {
     iconObserver = new IntersectionObserver((entries) => {
       for (const en of entries) {
         if (!en.isIntersecting) continue;
         iconObserver.unobserve(en.target);
-        const i = en.target;
-        if (i.dataset && i.dataset.ksuIcon) i.src = 'ksu://icon/' + i.dataset.ksuIcon;
+        try { en.target.__start && en.target.__start(); } catch (e) { }
       }
-    }, { rootMargin: '400px 0px' });
+    }, { rootMargin: '300px 0px' });
   }
-  iconObserver.observe(img);
-  icon.appendChild(img);
+  iconObserver.observe(icon);
   return icon;
 }
 
@@ -415,11 +662,12 @@ async function loadInstallTimes() {
 // ---------- 读取全量应用（冻结 / 备份共用元信息，结果缓存一次） ----------
 let allAppsCache = null;
 let appsGen = 0;
-async function readAllApps() {
-  if (allAppsCache) return allAppsCache.map((a) => ({ ...a }));
-  return (await buildAllApps(appsGen)).map((a) => ({ ...a }));
+async function readAllApps(prog) {
+  if (allAppsCache) { if (prog) prog(100); return allAppsCache.map((a) => ({ ...a })); }
+  return (await buildAllApps(appsGen, prog)).map((a) => ({ ...a }));
 }
-async function buildAllApps(gen) {
+async function buildAllApps(gen, prog) {
+  const tick = (p) => { if (prog) prog(p); };
   let pkgs = [];
   const pmApi = getPm();
   if (pmApi && typeof pmApi.listPackages === 'function') {
@@ -430,6 +678,7 @@ async function buildAllApps(gen) {
     const out = await sh('pm list packages -u');
     pkgs = out.split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean);
   }
+  tick(20);
 
   const info = {};
   if (pmApi && typeof pmApi.getPackagesInfo === 'function') {
@@ -450,16 +699,19 @@ async function buildAllApps(gen) {
     const so = await sh('pm list packages -s -u');
     so.split(/\r?\n/).forEach((s) => { const p = s.replace('package:', '').trim(); if (p) sysSet.add(p); });
   }
+  tick(45);
 
   const times = await loadInstallTimes();
+  tick(75);
   const dout = await sh('pm list packages -d');
   const disabled = new Set(dout.split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean));
+  tick(90);
 
   const result = pkgs.map((p) => {
     const inf = info[p] || {};
     const isSystem = inf.isSystem != null ? inf.isSystem : sysSet.has(p);
     let label = inf.label || '';
-    if (!label) label = p.split('.').pop();
+    if (!label) label = nameOf(p);
     return {
       pkg: p, label, isSystem,
       versionName: inf.versionName || '',
@@ -497,7 +749,7 @@ function renderFreeze() {
 
     const mid = document.createElement('div');
     mid.className = 'mid';
-    mid.innerHTML = `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div><div class="desc">${esc(descOf(a.pkg, a.isSystem))}</div>`;
+    mid.innerHTML = midHtml(a);
 
     const badges = document.createElement('div');
     badges.className = 'badges';
@@ -520,20 +772,29 @@ async function loadApps() {
   busy.apps = true;
   const gen = ++appsGen;
   allAppsCache = null; dumpMetaCache = null; installedMetaCache = null;
-  setStats('statsFreeze', '正在读取应用列表…（最长 45 秒）');
+  setStats('statsFreeze', '读取中：包列表…');
+  setProg('Freeze', 3);
   $('freezeList').innerHTML = '';
   try {
-    const built = await withTimeout(buildAllApps(gen), 45000, '读取应用列表');
+    const built = await withTimeout(buildAllApps(gen, (p) => {
+      setProg('Freeze', p);
+      if (p === 20) setStats('statsFreeze', '读取中：包列表…');
+      else if (p === 45) setStats('statsFreeze', '读取中：系统包…');
+      else if (p === 75) setStats('statsFreeze', '读取中：安装时间…');
+      else if (p === 90) setStats('statsFreeze', '读取中：冻结状态…');
+    }), 45000, '读取应用列表');
     if (gen !== appsGen) return;
     apps = built;
+    setProg('Freeze', 96);
+    setStats('statsFreeze', '渲染列表…');
     renderFreeze();
     refreshFreezeStats();
-    log(`已加载 ${apps.length} 个应用`);
-    if (!apps.length) setStats('statsFreeze', '读到 0 个应用 · 确认管理器已给本模块授权 root，再点「刷新列表」');
+    if (!apps.length) setStats('statsFreeze', '读到 0 个 · 检查 Root 授权后重试');
   } catch (e) {
-    setStats('statsFreeze', '读取失败：' + ((e && e.message) || e) + ' · 可再点「刷新列表」重试');
+    setStats('statsFreeze', '读取失败：' + ((e && e.message) || e) + ' · 可再点「刷新列表」');
     log('[失败] 读取应用列表：' + ((e && e.message) || e));
   } finally {
+    setProg('Freeze', null);
     busy.apps = false;
   }
 }
@@ -649,7 +910,7 @@ function renderBackup() {
     cb.type = 'checkbox'; cb.dataset.pkg = a.pkg;
     const mid = document.createElement('div');
     mid.className = 'mid';
-    mid.innerHTML = `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div><div class="desc">${esc(descOf(a.pkg, a.isSystem))}</div>`;
+    mid.innerHTML = midHtml(a);
     const badges = document.createElement('div');
     badges.className = 'badges';
     badges.innerHTML = `<span class="state">${esc(a.versionName || '')}</span><span class="time">${esc(a.installTime || '—')}</span>`;
@@ -663,14 +924,23 @@ function renderBackup() {
 async function loadBackupApps() {
   if (busy.bk) { toast('正在读取，请稍等'); return; }
   busy.bk = true;
-  setStats('statsBackup', '正在读取应用列表…（最长 45 秒）');
+  setStats('statsBackup', '读取中…');
+  setProg('Backup', 3);
   try {
-    if (!backupApps.length) backupApps = await withTimeout(readAllApps(), 45000, '读取应用列表');
+    if (!backupApps.length) {
+      backupApps = await withTimeout(readAllApps((p) => {
+        setProg('Backup', p);
+        if (p === 20) setStats('statsBackup', '读取中：包列表…');
+        else if (p === 45) setStats('statsBackup', '读取中：系统包…');
+        else if (p === 75) setStats('statsBackup', '读取中：安装时间…');
+      }), 45000, '读取应用列表');
+    }
     renderBackup();
   } catch (e) {
-    setStats('statsBackup', '读取失败：' + ((e && e.message) || e) + ' · 可再点「加载列表」重试');
+    setStats('statsBackup', '读取失败：' + ((e && e.message) || e) + ' · 可再点「加载列表」');
     log('[失败] 备份页读取列表：' + ((e && e.message) || e));
   } finally {
+    setProg('Backup', null);
     busy.bk = false;
   }
 }
@@ -687,15 +957,23 @@ async function doBackup() {
   log(`开始备份 ${sel.length} 个 -> ${BK_ROOT}/${stamp}  [${$('chkBkOnlyApk').checked ? '只备APK' : ($('chkBkNoCache').checked ? '含数据·排除缓存' : '含全部数据')}]`);
   toast(`备份中 ${sel.length} 个，请勿关闭页面`);
   let ok = 0;
-  for (const p of sel) {
+  setProg('Backup', 2);
+  $('pathBackup').textContent = '本次备份目录：内部存储/backup/' + stamp + '/';
+  for (let i = 0; i < sel.length; i++) {
+    const p = sel[i];
     log(`备份 ${p} …`);
+    setStats('statsBackup', `备份中 ${i + 1}/${sel.length} · ${p}`);
+    setProg('Backup', ((i + 1) / sel.length) * 100);
     const out = await sh(`${envPrefix}sh ${MOD_DIR}/scripts/backup.sh ${stamp} ${p}`);
     log((out || '').trim());
     if (/^OK /.test((out || '').trim())) ok++;
   }
+  setProg('Backup', null);
   log(`备份完成：成功 ${ok}/${sel.length}，目录 ${BK_ROOT}/${stamp}`);
   toast(`备份完成 ${ok}/${sel.length}`);
   await refreshBackupStamps();
+  setStats('statsBackup', `上次备份 ${ok}/${sel.length} · ${stamp}`);
+  updateRestorePath(stamp);
 }
 
 $('chkBkOnlyApk').addEventListener('change', () => {
@@ -703,18 +981,31 @@ $('chkBkOnlyApk').addEventListener('change', () => {
 });
 
 // ================= 应用恢复 =================
+function updateRestorePath(stamp) {
+  const el = $('pathRestore');
+  if (!el) return;
+  el.textContent = stamp
+    ? '备份位置：内部存储/backup/' + stamp + '/  （每个包一个文件夹，内含 APK、data、meta.json）'
+    : '备份位置：内部存储/backup/';
+}
+
 async function refreshBackupStamps() {
   const out = await sh(`mkdir -p ${BK_ROOT} 2>/dev/null; ls -1 ${BK_ROOT} 2>/dev/null`);
   const stamps = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   const c = $('cmbBackupStamp');
+  const keep = currentStamp || c.value;
   c.innerHTML = '';
   if (!stamps.length) {
     const o = document.createElement('option'); o.value = ''; o.textContent = '（暂无备份）'; c.appendChild(o);
+    updateRestorePath('');
     return;
   }
   stamps.forEach((s) => {
-    const o = document.createElement('option'); o.value = s; o.textContent = s; c.appendChild(o);
+    const o = document.createElement('option'); o.value = s; o.textContent = s + (s === keep ? '（已选）' : ''); c.appendChild(o);
   });
+  const pickFrom = stamps.includes(keep) ? keep : stamps[0];
+  c.value = pickFrom;
+  updateRestorePath(pickFrom);
 }
 
 // 读取已装应用的版本号（复用 loadDumpMeta 的全量解析缓存，不再重复 dumpsys）
@@ -751,29 +1042,39 @@ async function loadRestoreList() {
   const stamp = $('cmbBackupStamp').value;
   if (!stamp) { toast('还没有备份：先到「应用备份」页备份一次'); return; }
   busy.rs = true;
-  setStats('statsRestore', '正在读取备份清单…（最长 60 秒）');
+  setStats('statsRestore', '读取中：备份目录…');
+  setProg('Restore', 3);
+  updateRestorePath(stamp);
   try {
     await withTimeout(loadRestoreListInner(stamp), 60000, '读取备份清单');
+    setProg('Restore', 100);
   } catch (e) {
-    setStats('statsRestore', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取备份」重试');
+    setStats('statsRestore', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取备份」');
     log('[失败] 读取备份清单：' + ((e && e.message) || e));
   } finally {
+    setProg('Restore', null);
     busy.rs = false;
   }
 }
 
 async function loadRestoreListInner(stamp) {
   currentStamp = stamp;
+  updateRestorePath(stamp);
   const dirs = (await sh(`ls -1 ${BK_ROOT}/${stamp} 2>/dev/null`)).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  setProg('Restore', 18);
+  setStats('statsRestore', '读取中：已装应用…');
 
   // 已装集合（用于对比）
   const instOut = await sh('pm list packages -u');
   const installed = new Set(instOut.split(/\r?\n/).map((s) => s.replace('package:', '').trim()).filter(Boolean));
+  setProg('Restore', 35);
 
   // 已装应用的版本号（dumpsys 一次解析，带缓存）
+  setStats('statsRestore', '读取中：版本信息…');
   const meta = await loadInstalledMeta();
+  setProg('Restore', 62);
 
-  // 已装应用的显示名（KSU 桥接可用时取真实名称）
+  // 已装应用的显示名（可用时取真实名称）
   const labels = {};
   {
     const list = dirs.filter((d) => installed.has(d));
@@ -782,6 +1083,7 @@ async function loadRestoreListInner(stamp) {
       if (infos) infos.forEach((i) => { if (i && i.packageName && i.appLabel) labels[i.packageName] = i.appLabel; });
     }
   }
+  setProg('Restore', 78);
 
   restoreApps = [];
   // 一次 shell 读完全部 meta.json（旧版逐包 cat 要 N 次桥接往返，200+ 个包能省十几秒）
@@ -799,18 +1101,19 @@ async function loadRestoreListInner(stamp) {
     const versionCode = parseInt(j.versionCode || '0', 10) || 0;
     restoreApps.push({
       pkg: d,
-      label: labels[d] || d.split('.').pop(),
+      label: labels[d] || nameOf(d),
       versionName, versionCode,
       installed: installed.has(d),
       isSystem: SYSTEM_RE.test(d)
     });
   }
+  setProg('Restore', 92);
+  setStats('statsRestore', '渲染列表…');
   classifyRestore(meta);
   renderRestore();
   const c = { missing: 0, older: 0, same: 0, newer: 0, unknown: 0 };
   restoreApps.forEach((a) => { c[a.verdict]++; });
-  log(`备份 ${stamp} 共 ${restoreApps.length} 个：未安装 ${c.missing} · 备份更新 ${c.older} · 同版本 ${c.same} · 现装更新 ${c.newer} · 已装未知 ${c.unknown}`);
-  log('已自动勾选「未安装」和「备份更新」，已是最新版的默认不勾。');
+  log(`备份 ${stamp}：共 ${restoreApps.length} · 未安装 ${c.missing} · 备份更新 ${c.older} · 同版本 ${c.same} · 现装更新 ${c.newer}`);
 }
 
 function renderRestore() {
@@ -826,7 +1129,7 @@ function renderRestore() {
     cb.type = 'checkbox'; cb.dataset.pkg = a.pkg; cb.checked = !!a.checked;
     const mid = document.createElement('div');
     mid.className = 'mid';
-    mid.innerHTML = `<div class="name">${esc(a.label)}</div><div class="pkg">${esc(a.pkg)}</div><div class="desc">${esc(descOf(a.pkg, a.isSystem))}</div>`;
+    mid.innerHTML = midHtml(a);
     const badges = document.createElement('div');
     badges.className = 'badges';
     const tag = `<span class="tag ${RESTORE_TAG[a.verdict]}">${RESTORE_TEXT[a.verdict]}</span>`;
@@ -875,16 +1178,22 @@ async function doRestore() {
   // 临时禁用 ColorOS 安装校验 / 安全管家（一次 shell 批量执行）
   await sh(`for g in ${GUARD.join(' ')}; do pm disable-user "$g" >/dev/null 2>&1; done`);
   let ok = 0;
-  for (const p of sel) {
+  setProg('Restore', 2);
+  for (let i = 0; i < sel.length; i++) {
+    const p = sel[i];
     log(`恢复 ${p} …`);
+    setStats('statsRestore', `恢复中 ${i + 1}/${sel.length} · ${p}`);
+    setProg('Restore', ((i + 1) / sel.length) * 100);
     const out = await sh(`sh ${MOD_DIR}/scripts/restore.sh ${currentStamp} ${p}`);
     log((out || '').trim());
     if (/^RESTORED /.test((out || '').trim())) ok++;
   }
+  setProg('Restore', null);
   // 恢复管家
   await sh(`for g in ${GUARD.join(' ')}; do pm enable "$g" >/dev/null 2>&1; done`);
   log(`恢复完成：成功 ${ok}/${sel.length}`);
   toast(`恢复完成 ${ok}/${sel.length}`);
+  updateRestoreStats();
 }
 
 // ================= 页签切换 =================
@@ -1262,9 +1571,9 @@ async function lbEnvCheck() {
       setStats('statsDesktop', env.ERR ? ('不可用：' + env.ERR) : '自检未通过 · 看日志');
       await lbLoadDefault();
     } else {
-      setStats('statsDesktop', '就绪 · ' + (env.PKG || '') + ' · 现有文件夹 ' + (env.FOLDERS || 0) +
-        ' 个 / 图标 ' + (env.ICONS || 0) + ' 个 / Dock ' + (env.DOCK || 0) + ' 个' +
-        (lbDefault && lbDefault.folders.length ? ' · 有默认分组（' + lbDefault.folders.length + ' 个）' : ' · 无默认分组'));
+      setStats('statsDesktop', '就绪 · 文件夹 ' + (env.FOLDERS || 0) + ' · 图标 ' + (env.ICONS || 0) +
+        ' · Dock ' + (env.DOCK || 0) +
+        (lbDefault && lbDefault.folders.length ? ' · 默认分组 ' + lbDefault.folders.length + ' 个' : ''));
     }
   } catch (e) {
     setStats('statsDesktop', '自检失败：' + ((e && e.message) || e));
@@ -1281,7 +1590,7 @@ async function lbRead() {
     const out = await withTimeout(sh('sh ' + LB_SH + ' read 2>&1'), 30000, '读取桌面');
     const rows = lbParseRows(out);
     if (!rows.length) {
-      setStats('statsDesktop', '没读到内容 · 先点「环境自检」看看 sqlite3 / 库路径是否正常');
+      setStats('statsDesktop', '没读到内容 · 先点「环境自检」');
       busy.lb = false;
       return;
     }
@@ -1289,7 +1598,7 @@ async function lbRead() {
     const icons = rows.filter((r) => r.type === 0).length;
     const folders = rows.filter((r) => r.type === 3).length;
     const widgets = rows.filter((r) => r.type === 107 || r.type === 100).length;
-    setStats('statsDesktop', '已读取：图标 ' + icons + ' · 文件夹 ' + folders + ' · 部件/卡片 ' + widgets + ' · 点「生成并预览」看方案');
+    setStats('statsDesktop', '已读取 · 图标 ' + icons + ' · 文件夹 ' + folders + ' · 部件 ' + widgets);
     log('已读取桌面布局：' + rows.length + ' 行');
   } catch (e) {
     setStats('statsDesktop', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取当前桌面」重试');
@@ -1310,9 +1619,8 @@ async function lbPreview() {
     : '18 类规则';
   lbPlan.learnedCount = learned ? learned.filter((f) => f.members && f.members.length).length : 0;
   lbRenderPlan();
-  setStats('statsDesktop', '方案：' + lbPlan.folders + ' 个文件夹（沿用 ' + lbPlan.learnedCount +
-    ' 个 · 规则补 ' + (lbPlan.folders - lbPlan.learnedCount) + ' 个）· 归入 ' + lbPlan.moved +
-    ' 个应用 · 留在桌面 ' + lbPlan.rootLeft + ' 个 · 约 ' + lbPlan.pages + ' 屏 · 来源：' + lbPlan.source);
+  setStats('statsDesktop', '方案 · 文件夹 ' + lbPlan.folders + '（沿用 ' + lbPlan.learnedCount + '）· 归入 ' +
+    lbPlan.moved + ' · 桌面留 ' + lbPlan.rootLeft + ' · ' + lbPlan.pages + ' 屏 · ' + lbPlan.source);
   log('方案已生成：来源 ' + lbPlan.source + ' / 文件夹 ' + lbPlan.folders + ' / 归入 ' + lbPlan.moved +
     ' / 桌面残留 ' + lbPlan.rootLeft + ' / 原文件夹 ' + lbPlan.oldFolders);
 }
@@ -1421,6 +1729,10 @@ async function probeBridge() {
   log('sh() 通道（b64Mode=' + b64Mode + '）→ ' + JSON.stringify(String(r5 || '')));
   const r6 = await sh('ls /data/adb/modules/weiwei.froze/scripts');
   log('模块脚本：' + JSON.stringify(String(r6 || '').trim()));
+  const uz = (await sh('command -v unzip 2>/dev/null')).trim();
+  log('取图标 unzip：' + (uz || '无（图标只能用首字）'));
+  const schemeOK = await probeImage('ksu://icon/com.android.settings', 1200);
+  log('管理器图标协议 ksu://icon：' + (schemeOK ? '可用' : '不可用'));
   setStats('statsFreeze', '诊断完成 · 把日志区这几行发我即可定位');
 }
 
@@ -1433,19 +1745,71 @@ $('cmbLbMode').addEventListener('change', (e) => {
   lbMode = e.target.value === 'auto' ? 'auto' : 'learned';
   lbPlan = null;
   $('desktopList').innerHTML = '';
-  setStats('statsDesktop', lbMode === 'auto' ? '已切换：全部按 18 类重排（不沿用现成归属）'
-    : '已切换：沿用布局（优先用默认分组，没有就用当前桌面现成归属）· 点「生成并预览方案」');
+  setStats('statsDesktop', lbMode === 'auto' ? '模式：按 18 类重排' : '模式：沿用当前布局');
 });
 $('btnLbSaveDefault').addEventListener('click', lbSaveDefault);
 $('btnLbClearDefault').addEventListener('click', lbClearDefault);
 
+$('cmbBackupStamp').addEventListener('change', (e) => {
+  currentStamp = e.target.value;
+  updateRestorePath(currentStamp);
+  restoreApps = [];
+  $('restoreList').innerHTML = '';
+  setStats('statsRestore', currentStamp ? '已选备份 ' + currentStamp + ' · 点「读取备份」' : '未读取 · 点「读取备份」');
+});
+
+// ---------- 右侧快速滚动条 ----------
+{
+  const rail = $('rail'), up = $('railUp'), down = $('railDown');
+  const track = $('railTrack'), thumb = $('railThumb');
+  if (!rail || !track || !thumb) return;
+  const docH = () => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  const maxScroll = () => Math.max(0, docH() - window.innerHeight);
+  function sync() {
+    const mx = maxScroll();
+    if (mx < 240) { rail.classList.add('hidden'); return; }
+    rail.classList.remove('hidden');
+    const h = track.clientHeight || 1;
+    const th = Math.max(44, Math.min(h, h * (window.innerHeight / docH())));
+    const top = mx > 0 ? (window.scrollY / mx) * (h - th) : 0;
+    thumb.style.height = th + 'px';
+    thumb.style.top = Math.max(0, Math.min(h - th, top)) + 'px';
+  }
+  window.addEventListener('scroll', () => requestAnimationFrame(sync), { passive: true });
+  window.addEventListener('resize', sync);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => sync());
+    try { ro.observe(document.body); } catch (e) { }
+  }
+  const step = (dir) => window.scrollBy({ top: dir * window.innerHeight * 0.8, behavior: 'smooth' });
+  up.addEventListener('click', () => step(-1));
+  down.addEventListener('click', () => step(1));
+  let dragging = false;
+  const moveTo = (clientY) => {
+    const r = track.getBoundingClientRect();
+    const th = thumb.offsetHeight;
+    const span = Math.max(1, r.height - th);
+    const ratio = Math.min(1, Math.max(0, (clientY - r.top - th / 2) / span));
+    window.scrollTo(0, ratio * maxScroll());
+  };
+  const begin = (e, y) => { dragging = true; thumb.classList.add('drag'); moveTo(y); e.preventDefault(); };
+  thumb.addEventListener('touchstart', (e) => begin(e, e.touches[0].clientY), { passive: false });
+  thumb.addEventListener('pointerdown', (e) => begin(e, e.clientY));
+  window.addEventListener('touchmove', (e) => { if (dragging) { moveTo(e.touches[0].clientY); e.preventDefault(); } }, { passive: false });
+  window.addEventListener('pointermove', (e) => { if (dragging) moveTo(e.clientY); });
+  const end = () => { dragging = false; thumb.classList.remove('drag'); };
+  window.addEventListener('touchend', end);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  setTimeout(sync, 200);
+}
+
 // ---------- 启动：只做本地初始化，不读任何东西（点按钮才加载） ----------
 {
   const hasExec = !!(KSU && typeof KSU.exec === 'function') || !!(G && typeof G.exec === 'function');
-  log('桥接：' + (hasExec ? '可用' : '不可用 · 模块可能未获 root 授权，只能浏览'));
-  log('已就绪：不自动读取。点「刷新列表」读应用，点「加载列表」读备份用应用，点「读取备份」读备份清单。');
+  if (!hasExec) log('桥接不可用 · 模块可能未获 Root 授权');
   refreshCombo();
   showIdleHints();
-  setStats('statsDesktop', '未读取 · 先点「环境自检」看本机能不能直接改桌面库');
+  updateRestorePath('');
 }
 })();
