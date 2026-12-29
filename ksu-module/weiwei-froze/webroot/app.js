@@ -725,13 +725,22 @@ async function buildAllApps(gen, prog) {
 }
 
 // ================= 冻结管理 =================
+const TIER_RANK = { safe: 0, caution: 1, critical: 2 };
+
 function sortApps(list) {
   const arr = [...list];
   if (sortMode === 'timeDesc') arr.sort((a, b) => (b.installTime || '').localeCompare(a.installTime || ''));
   else if (sortMode === 'timeAsc') arr.sort((a, b) => (a.installTime || '').localeCompare(b.installTime || ''));
-  else arr.sort((a, b) => a.label.localeCompare(b.label, 'zh'));
+  else if (sortMode === 'safeFirst') {
+    // 推荐冻结（可安全冻）置顶，同档内仍按安装时间新→旧
+    arr.sort((a, b) => (TIER_RANK[a.tier] - TIER_RANK[b.tier]) ||
+      (b.installTime || '').localeCompare(a.installTime || ''));
+  } else arr.sort((a, b) => a.label.localeCompare(b.label, 'zh'));
   return arr;
 }
+
+const SORT_TEXT = { timeDesc: '排序：时间↓', safeFirst: '排序：推荐优先', timeAsc: '排序：时间↑', name: '排序：名称' };
+const SORT_NEXT = { timeDesc: 'safeFirst', safeFirst: 'timeAsc', timeAsc: 'name', name: 'timeDesc' };
 
 function renderFreeze() {
   const ul = $('freezeList');
@@ -1214,8 +1223,8 @@ $('btnRefresh').addEventListener('click', () => {
 $('btnDisable').addEventListener('click', () => apply('disable'));
 $('btnEnable').addEventListener('click', () => apply('enable'));
 $('btnSort').addEventListener('click', () => {
-  sortMode = sortMode === 'timeDesc' ? 'timeAsc' : sortMode === 'timeAsc' ? 'name' : 'timeDesc';
-  $('btnSort').textContent = sortMode === 'timeDesc' ? '排序：时间↓' : sortMode === 'timeAsc' ? '排序：时间↑' : '排序：名称';
+  sortMode = SORT_NEXT[sortMode] || 'timeDesc';
+  $('btnSort').textContent = SORT_TEXT[sortMode] || '排序';
   renderFreeze();
 });
 $('btnSaveProfile').addEventListener('click', saveProfile);

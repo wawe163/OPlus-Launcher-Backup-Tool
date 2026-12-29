@@ -20,12 +20,15 @@ TABLE=singledesktopitems
 PKGS="com.android.launcher com.oplus.launcher com.android.launcher3 com.oppo.launcher com.coloros.launcher"
 
 find_sqlite() {
+  # 逐个候选实际跑一次 --version，能跑才算（模块自带的 bin/sqlite3 是静态 aarch64，优先级最高）
   for b in "$MOD_DIR/bin/sqlite3" /data/adb/ksu/bin/sqlite3 /data/adb/magisk/sqlite3 \
            /system/bin/sqlite3 /system/xbin/sqlite3 /system/bin/toybox-sqlite3; do
-    [ -x "$b" ] && { echo "$b"; return 0; }
+    if [ -x "$b" ] && [ -n "$("$b" --version 2>/dev/null)" ]; then
+      echo "$b"; return 0
+    fi
   done
   c=$(command -v sqlite3 2>/dev/null)
-  [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return 0; }
+  if [ -n "$c" ] && [ -x "$c" ] && [ -n "$("$c" --version 2>/dev/null)" ]; then echo "$c"; return 0; fi
   return 1
 }
 
@@ -86,7 +89,13 @@ cmd_check() {
   echo "PKG=$PKG"
   echo "UID=$(file_uid "$DB")"
   if [ -z "$SQ" ]; then
-    echo "ERR=本机没有 sqlite3，无法在手机上读写桌面库"
+    echo "ERR=未找到 sqlite3（模块 bin/sqlite3 缺失或不可执行）"
+    return 1
+  fi
+  SQVER=$("$SQ" --version 2>&1 | head -1)
+  echo "SQVER=$SQVER"
+  if [ -z "$SQVER" ]; then
+    echo "ERR=sqlite3 无法运行（$SQ）"
     return 1
   fi
   TB=$("$SQ" "$DB" "SELECT name FROM sqlite_master WHERE type='table' AND name='$TABLE';" 2>/dev/null)

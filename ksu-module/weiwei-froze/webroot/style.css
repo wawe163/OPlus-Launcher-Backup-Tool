@@ -1,6 +1,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body {
   margin: 0; padding: 10px 38px 12px 10px;
+  display: flex; flex-direction: column; min-height: 100vh;
   font-family: -apple-system, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   background: #f2f3f5; color: #1c1c1e; font-size: 14px;
 }
@@ -40,7 +41,7 @@ body {
 .app-list { list-style: none; margin: 0; padding: 0; }
 .app-item {
   display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 12px;
-  padding: 10px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.08);
+  padding: 12px 10px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.08);
 }
 .app-item.disabled-item { opacity: .55; }
 .app-item input[type=checkbox] { width: 22px; height: 22px; flex: 0 0 22px; }
@@ -77,8 +78,8 @@ body {
 
 .log {
   margin-top: 10px; background: #111; color: #d6d6d6; border-radius: 10px;
-  padding: 10px; font-size: 12px; min-height: 60px; max-height: 160px; overflow-y: auto;
-  font-family: Consolas, monospace; white-space: pre-wrap;
+  padding: 12px; font-size: 12px; min-height: 220px; flex: 1 1 auto; overflow-y: auto;
+  font-family: Consolas, monospace; white-space: pre-wrap; line-height: 1.55;
 }
 
 .rail { position: fixed; right: 2px; top: 96px; bottom: 96px; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 60; }
