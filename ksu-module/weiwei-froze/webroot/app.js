@@ -305,12 +305,42 @@ function colorHash(s) {
   return `hsl(${h % 360}, 55%, 55%)`;
 }
 
-async function sh(cmd) {
+// ---------- 输出通道 ----------
+// 有的管理器 exec 只把「最后一行」交回页面（实测 echo A; id -u 只回 0），
+// 所以默认走「单行 base64」通道：把整段输出压成一行再传，回来再解。
+let b64Mode = null;          // null=未知 / true=可用 / false=不可用
+function b64Decode(b64) {
+  const s = String(b64).replace(/\s+/g, '');
+  const bin = atob(s);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+// 原样调用（不包 base64）：需要写文件 / heredoc 时用
+async function shRaw(cmd) {
   const r = await exec(cmd);
-  if (!r) return '';
-  if (!r.stdout && r.stderr) log('[shell] ' + cmd.slice(0, 60) + ' → ' + String(r.stderr).trim().slice(0, 200));
-  else if (r.errno && r.errno !== 0 && r.stderr) log('[shell] 退出码 ' + r.errno + '：' + String(r.stderr).trim().slice(0, 160));
-  return r.stdout || '';
+  return r || { errno: 0, stdout: '', stderr: '' };
+}
+
+async function sh(cmd) {
+  if (b64Mode !== false) {
+    const r = await exec('{ ' + cmd + ' ; } 2>&1 | base64 -w0');
+    const raw = String((r && r.stdout) || '').trim();
+    if (raw && /^[A-Za-z0-9+/=]+$/.test(raw)) {
+      try {
+        const txt = b64Decode(raw);
+        b64Mode = true;
+        return txt;
+      } catch (e) { }
+    }
+    if (b64Mode !== true) b64Mode = false;
+  }
+  const r2 = await exec(cmd);
+  if (!r2) return '';
+  if (!r2.stdout && r2.stderr) log('[shell] ' + cmd.slice(0, 60) + ' → ' + String(r2.stderr).trim().slice(0, 200));
+  else if (r2.errno && r2.errno !== 0 && r2.stderr) log('[shell] 退出码 ' + r2.errno + '：' + String(r2.stderr).trim().slice(0, 160));
+  return r2.stdout || '';
 }
 
 function stampNow() {
@@ -1061,7 +1091,7 @@ async function lbSaveDefault() {
   if (!folders.length) { setStats('statsDesktop', '当前桌面没有文件夹，没什么可学的（可以直接按 18 类重排）'); return; }
   const doc = { updatedAt: Date.now(), source: 'current-layout', folders: folders.map((f) => ({ name: f.name, members: f.members })) };
   await sh('mkdir -p ' + BK_ROOT + ' 2>/dev/null');
-  await sh('cat > ' + LB_PLAN_FILE + " <<'WFJ'\n" + JSON.stringify(doc, null, 1) + '\nWFJ');
+  await shRaw('cat > ' + LB_PLAN_FILE + " <<'WFJ'\n" + JSON.stringify(doc, null, 1) + '\nWFJ');
   lbDefault = { updatedAt: doc.updatedAt, folders: doc.folders };
   setStats('statsDesktop', '已存为默认分组：' + folders.length + ' 个文件夹 · 以后「沿用布局」就用它（随时可清除）');
   log('默认分组已保存：' + LB_PLAN_FILE);
@@ -1294,7 +1324,7 @@ async function lbWriteSql(sql) {
   for (let i = 0; i < lines.length; i += step) {
     const part = lines.slice(i, i + step).join('\n');
     const op = i === 0 ? '>' : '>>';
-    const out = await sh('cat ' + op + ' /data/local/tmp/wf_plan.sql <<\'WFSQL\'\n' + part + '\nWFSQL');
+    const out = (await shRaw('cat ' + op + ' /data/local/tmp/wf_plan.sql <<\'WFSQL\'\n' + part + '\nWFSQL')).stdout || '';
     if (out && /error|denied|not found/i.test(out)) { log('[写方案] ' + out.trim()); }
   }
   const chk = await sh('wc -l < /data/local/tmp/wf_plan.sql');
@@ -1364,22 +1394,33 @@ async function lbRollback() {
 
 async function probeBridge() {
   log('—— 桥接诊断 ——');
-  log('kernelsu 模块：' + (KSU ? '有' : '无') + ' · globalThis.ksu：' + (G ? '有' : '无') + ' · window.ksu：' + ((function () { try { return !!window.ksu; } catch (e) { return false; } })() ? '有' : '无'));
+  log('kernelsu 模块：' + (KSU ? '有' : '无') + ' · globalThis.ksu：' + (G ? '有' : '无'));
   const cands = bridgeCands();
   log('可选 exec：' + (cands.map((c) => c.label).join(' / ') || '无'));
-  for (const c of cands) {
-    for (const st of EXEC_STYLES) {
-      const t0 = Date.now();
-      const r = await execByStyle(c, 'echo WFOK; id -u', st, 5000);
-      log('· ' + c.label + ' [' + st + '] ' + (Date.now() - t0) + 'ms → ' + (r
-        ? ('errno=' + r.errno + ' out=' + JSON.stringify(String(r.stdout || '').slice(0, 50)) + ' err=' + JSON.stringify(String(r.stderr || '').slice(0, 50)))
-        : '无返回'));
-    }
+  if (!cands.length) { setStats('statsFreeze', '没有可用的 exec，管理器桥接缺失'); return; }
+  const c0 = cands[0];
+  for (const st of EXEC_STYLES) {
+    const t0 = Date.now();
+    const r = await execByStyle(c0, 'echo L1; echo L2; id -u', st, 5000);
+    log('· [' + st + '] ' + (Date.now() - t0) + 'ms → ' + (r
+      ? ('errno=' + r.errno + ' len=' + String(r.stdout || '').length + ' out=' + JSON.stringify(String(r.stdout || '')))
+      : '无返回'));
   }
-  const r2 = await exec('echo WFOK; id -u');
-  log('最终选用：' + (execHit ? execHit.cand.label + ' [' + execHit.style + ']' : '无') + ' → ' + JSON.stringify(String(r2.stdout || '').slice(0, 50)) + (r2.stderr ? ' err=' + JSON.stringify(String(r2.stderr).slice(0, 80)) : ''));
-  const r3 = await exec('ls /data/adb/modules/weiwei.froze/scripts 2>&1');
-  log('模块脚本目录：' + (String(r3.stdout || '').trim().replace(/\n/g, ' ') || '（空）'));
+  const p1 = await exec('printf "A\\nB\\nC\\n"');
+  log('多行直传：len=' + String(p1.stdout || '').length + ' ' + JSON.stringify(String(p1.stdout || '')));
+  const p2 = await exec('printf "A\\nB\\nC\\n" | tr "\\n" "~"');
+  log('换行转~：' + JSON.stringify(String(p2.stdout || '')));
+  const p3 = await exec('printf "A\\nB\\nC\\n" | base64 -w0');
+  let dec3 = '解码失败';
+  try { dec3 = JSON.stringify(b64Decode(p3.stdout || '')); } catch (e) { }
+  log('base64直传：' + JSON.stringify(String(p3.stdout || '')) + ' → 解 ' + dec3);
+  const t1 = (await exec('command -v base64')).stdout || '';
+  const t2 = (await exec('command -v tr')).stdout || '';
+  log('工具：base64=' + (t1.trim() || '无') + ' · tr=' + (t2.trim() || '无'));
+  const r5 = await sh('id -u; printf "X\\nY\\n"');
+  log('sh() 通道（b64Mode=' + b64Mode + '）→ ' + JSON.stringify(String(r5 || '')));
+  const r6 = await sh('ls /data/adb/modules/weiwei.froze/scripts');
+  log('模块脚本：' + JSON.stringify(String(r6 || '').trim()));
   setStats('statsFreeze', '诊断完成 · 把日志区这几行发我即可定位');
 }
 
