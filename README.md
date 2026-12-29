@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.5.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.3.0.zip`
 
 ---
 
@@ -39,7 +39,7 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.5）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.3.0）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
@@ -69,7 +69,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.2.5.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.3.0.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -87,7 +87,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.2.5.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.3.0.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -121,6 +121,13 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.3.0（手机端模块 · 内置 sqlite3 / 改名 / 推荐优先排序 / 占满纵向空间）
+- **改名**：模块名与页面标题都叫「备份恢复整理」
+- **内置静态 sqlite3**：`bin/sqlite3`（aarch64 静态链接 1.6MB，`NEEDED` 为空、无解释器），桌面整理不再依赖 ROM 自带 sqlite3；`find_sqlite` 改成「跑一次 `--version` 成功才采用」，自检多打 `SQVER=3.29.0`
+- **推荐优先排序**：在时间排序基础上，「可安全冻」整档置顶、同档内仍按安装时间新→旧；按钮循环 时间↓ → 推荐优先 → 时间↑ → 名称
+- **纵向占满**：页面改 flex 纵向布局，黑色日志框 `flex:1`（最小 220px，原来最高只有 160px），列表条目 padding 加到 12px，短页面时剩余空间全给日志
+- 已知限制：内置 sqlite3 是 2019 年的 3.29.0，SQLite 文件格式通用，常规读写/校验够用；若真机是 16KB page 内核导致 exec 失败，自检会显示 `ERR=sqlite3 无法运行`，此时需换 16KB 对齐版
 
 ### v1.2.5（手机端模块 · 应用名 / 进度条 / 图标 / 右侧滑条）
 - **应用名**：不再用包名末段（`appopsnext`、`pro`、`video`）。内置 100+ 常用应用与 ColorOS 系统应用中文名，其余从用途说明表的中文括号里提取，最后才规范化包名（`AppOpsNext`、`LSPosed`、`VMOS Pro`、`西瓜视频`、`智慧河南`）
