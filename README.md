@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.4.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.5.zip`
 
 ---
 
@@ -39,7 +39,7 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.4）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.5）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
@@ -69,7 +69,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.2.4.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.2.5.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -87,7 +87,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.2.4.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.2.5.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -121,6 +121,15 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.2.5（手机端模块 · 应用名 / 进度条 / 图标 / 右侧滑条）
+- **应用名**：不再用包名末段（`appopsnext`、`pro`、`video`）。内置 100+ 常用应用与 ColorOS 系统应用中文名，其余从用途说明表的中文括号里提取，最后才规范化包名（`AppOpsNext`、`LSPosed`、`VMOS Pro`、`西瓜视频`、`智慧河南`）
+- **进度条**：刷新列表 / 加载列表 / 读取备份 / 备份中 / 恢复中 全部显示进度与当前处理到的条目，不再干等
+- **图标**：依次尝试管理器的 `ksu://icon/`、`mui://icon/`，再尝试从 APK 内取 `ic_launcher`（优先 xxhdpi，需系统有 `unzip`），都失败才用名称首字。诊断会报告 `unzip` 与图标协议是否可用
+- **快速滑动**：列表右侧固定一条滑条，上/下按钮各 46px（≥44px 触控区），中间滑块可拖动直达任意位置
+- **恢复页写明路径**：`备份位置：内部存储/backup/<时间戳>/`，下拉框显示「已选」，切备份即刷新
+- **清理冗余文案**：去掉「第三方应用/系统组件」这类没信息量的说明，按钮与复选框加大到好点的大小
+- `customize.sh` 补回内容（版本提示 + scripts/webroot 权限），上版打包时该文件是空的
 
 ### v1.2.4（手机端模块 · 修「多行输出被截成最后一行」）
 - **真因**：真机诊断显示桥接只支持 `exec(cmd)` 一种约定、且 `id -u` 返回 `0`（root 正常），但 `echo WFOK; id -u` 只回 `0`、`ls scripts` 只回最后一行 `restore.sh` —— 管理器只把**输出最后一行**交回页面。dumpsys / 自检 / 备份清单都是多行，一截就全废，所以「点啥都没反应」（其实是读回空或末行）
