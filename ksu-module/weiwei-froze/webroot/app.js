@@ -28,31 +28,89 @@ function toast(msg) {
   } catch (e) { }
 }
 
-async function exec(cmd) {
-  const cands = [];
-  if (KSU && typeof KSU.exec === 'function') cands.push(KSU.exec);
-  if (KSU && KSU.default && typeof KSU.default.exec === 'function') cands.push(KSU.default.exec);
-  if (G && typeof G.exec === 'function') cands.push(G.exec);
-  for (const ex of cands) {
+// ---------- shell 桥接：兼容各管理器的调用约定 ----------
+// 各家差异：有的 exec(cmd) 直接返回字符串 / Promise；有的必须传回调 exec(cmd,(errno,out,err)=>{}).
+// 旧实现只试“第一种”，遇到必须传回调的管理器会当场抛错 → 所有命令静默返回空，
+// 页面表现就是“桥接：可用”但点什么都 0 结果。这里逐个候选 × 两种约定试，成功一个就记住。
+let execHit = null;   // { cand, style }
+
+function bridgeCands() {
+  const out = [];
+  const add = (obj, label) => {
     try {
-      let r = ex(cmd);
-      if (r && typeof r.then === 'function') r = await r;
-      if (typeof r === 'string') return { errno: 0, stdout: r, stderr: '' };
-      if (r && typeof r === 'object') return r;
-      // 老式回调桥接：ksu.exec(cmd, (errno, stdout, stderr) => {})
-      const viaCb = await new Promise((resolve) => {
-        let done = false;
-        const cb = (errno, stdout, stderr) => { if (!done) { done = true; resolve({ errno: errno || 0, stdout: stdout || '', stderr: stderr || '' }); } };
-        try {
-          const rr = ex(cmd, cb);
-          if (rr && typeof rr.then === 'function') rr.then((v) => { if (!done && v && typeof v === 'object') { done = true; resolve(v); } }).catch(() => { });
-        } catch (e) { done = true; resolve(null); }
-        setTimeout(() => { if (!done) { done = true; resolve(null); } }, 20000);
-      });
-      if (viaCb) return viaCb;
-    } catch (e) { /* 换下一个候选 */ }
+      if (!obj || typeof obj.exec !== 'function') return;
+      out.push({ obj, label, fn: obj.exec });
+    } catch (e) { }
+  };
+  add(KSU, 'kernelsu.exec');
+  add(KSU && KSU.default, 'kernelsu.default.exec');
+  add(G, 'globalThis.ksu.exec');
+  try { if (window.ksu && window.ksu !== G) add(window.ksu, 'window.ksu.exec'); } catch (e) { }
+  return out;
+}
+
+function normExec(r) {
+  if (r === undefined || r === null) return null;
+  if (typeof r === 'string') return { errno: 0, stdout: r, stderr: '' };
+  if (typeof r === 'object') return { errno: (r.errno == null ? 0 : r.errno), stdout: r.stdout || '', stderr: r.stderr || '' };
+  return { errno: 0, stdout: String(r), stderr: '' };
+}
+
+function execByStyle(cand, cmd, style, timeoutMs) {
+  const fn = cand.fn.bind(cand.obj);
+  if (style === 'direct') {
+    return new Promise((resolve) => {
+      let done = false;
+      const fin = (v) => { if (!done) { done = true; resolve(normExec(v)); } };
+      try {
+        const r = fn(cmd);
+        if (r && typeof r.then === 'function') r.then(fin).catch(() => fin(null));
+        else fin(r);
+      } catch (e) { fin(null); }
+      setTimeout(() => { if (!done) { done = true; resolve(null); } }, timeoutMs);
+    });
   }
-  return { errno: -1, stdout: '', stderr: '无可用 shell 桥接' };
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = (v) => { if (!done) { done = true; resolve(normExec(v)); } };
+    const cb = (errno, stdout, stderr) => {
+      if (done) return;
+      done = true;
+      resolve({ errno: errno || 0, stdout: stdout || '', stderr: stderr || '' });
+    };
+    try {
+      const r = fn(cmd, cb);
+      if (r && typeof r.then === 'function') r.then(fin).catch(() => { });
+      else if (r !== undefined && r !== null) fin(r);
+    } catch (e) { if (!done) { done = true; resolve(null); } }
+    setTimeout(() => { if (!done) { done = true; resolve(null); } }, timeoutMs);
+  });
+}
+
+async function exec(cmd) {
+  const cands = bridgeCands();
+  if (!cands.length) return { errno: -1, stdout: '', stderr: '无可用 shell 桥接' };
+  const plan = [];
+  const seen = {};
+  const push = (c, s) => {
+    const k = c.label + '#' + s;
+    if (seen[k]) return;
+    seen[k] = 1;
+    plan.push([c, s]);
+  };
+  if (execHit) for (const c of cands) if (c.obj === execHit.cand.obj) push(c, execHit.style);
+  for (const c of cands) { push(c, 'direct'); push(c, 'cb'); }
+  let fallback = null;
+  for (const [c, s] of plan) {
+    const hit = !!(execHit && execHit.cand.obj === c.obj && execHit.style === s);
+    const r = await execByStyle(c, cmd, s, hit ? 120000 : 5000);
+    if (!r) continue;
+    execHit = { cand: c, style: s };
+    if (r.stdout !== '' || !r.stderr) return r;
+    fallback = fallback || r;
+  }
+  if (fallback) return fallback;
+  return { errno: -1, stdout: '', stderr: '桥接没有返回任何内容（可能未授权 root）' };
 }
 
 function getPm() {
@@ -244,8 +302,11 @@ function colorHash(s) {
 }
 
 async function sh(cmd) {
-  try { const r = await exec(cmd); return (r && r.stdout) || ''; }
-  catch (e) { return ''; }
+  const r = await exec(cmd);
+  if (!r) return '';
+  if (!r.stdout && r.stderr) log('[shell] ' + cmd.slice(0, 60) + ' → ' + String(r.stderr).trim().slice(0, 200));
+  else if (r.errno && r.errno !== 0 && r.stderr) log('[shell] 退出码 ' + r.errno + '：' + String(r.stderr).trim().slice(0, 160));
+  return r.stdout || '';
 }
 
 function stampNow() {
@@ -802,6 +863,7 @@ function switchTab(name) {
 // ---------- 事件绑定 ----------
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
+$('btnProbe').addEventListener('click', probeBridge);
 $('btnRefresh').addEventListener('click', () => {
   if (!$('panel-backup').classList.contains('hidden')) loadBackupApps();
   else loadApps();
@@ -1294,6 +1356,27 @@ async function lbRollback() {
     setStats('statsDesktop', '回滚失败：' + ((e && e.message) || e));
   }
   busy.lb = false;
+}
+
+async function probeBridge() {
+  log('—— 桥接诊断 ——');
+  log('kernelsu 模块：' + (KSU ? '有' : '无') + ' · globalThis.ksu：' + (G ? '有' : '无') + ' · window.ksu：' + ((function () { try { return !!window.ksu; } catch (e) { return false; } })() ? '有' : '无'));
+  const cands = bridgeCands();
+  log('可选 exec：' + (cands.map((c) => c.label).join(' / ') || '无'));
+  for (const c of cands) {
+    for (const st of ['direct', 'cb']) {
+      const t0 = Date.now();
+      const r = await execByStyle(c, 'echo WFOK; id -u', st, 5000);
+      log('· ' + c.label + ' [' + st + '] ' + (Date.now() - t0) + 'ms → ' + (r
+        ? ('errno=' + r.errno + ' out=' + JSON.stringify(String(r.stdout || '').slice(0, 50)) + ' err=' + JSON.stringify(String(r.stderr || '').slice(0, 50)))
+        : '无返回'));
+    }
+  }
+  const r2 = await exec('echo WFOK; id -u');
+  log('最终选用：' + (execHit ? execHit.cand.label + ' [' + execHit.style + ']' : '无') + ' → ' + JSON.stringify(String(r2.stdout || '').slice(0, 50)) + (r2.stderr ? ' err=' + JSON.stringify(String(r2.stderr).slice(0, 80)) : ''));
+  const r3 = await exec('ls /data/adb/modules/weiwei.froze/scripts 2>&1');
+  log('模块脚本目录：' + (String(r3.stdout || '').trim().replace(/\n/g, ' ') || '（空）'));
+  setStats('statsFreeze', '诊断完成 · 把日志区这几行发我即可定位');
 }
 
 $('btnLbCheck').addEventListener('click', lbEnvCheck);
