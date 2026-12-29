@@ -56,14 +56,18 @@ function normExec(r) {
   return { errno: 0, stdout: String(r), stderr: '' };
 }
 
+const EXEC_STYLES = ['direct', 'cb', 'opt', 'optcb'];   // 四种常见调用约定
+
 function execByStyle(cand, cmd, style, timeoutMs) {
   const fn = cand.fn.bind(cand.obj);
-  if (style === 'direct') {
+  const withCb = (style === 'cb' || style === 'optcb');
+  const withOpt = (style === 'opt' || style === 'optcb');
+  if (!withCb) {
     return new Promise((resolve) => {
       let done = false;
       const fin = (v) => { if (!done) { done = true; resolve(normExec(v)); } };
       try {
-        const r = fn(cmd);
+        const r = withOpt ? fn(cmd, {}) : fn(cmd);
         if (r && typeof r.then === 'function') r.then(fin).catch(() => fin(null));
         else fin(r);
       } catch (e) { fin(null); }
@@ -79,7 +83,7 @@ function execByStyle(cand, cmd, style, timeoutMs) {
       resolve({ errno: errno || 0, stdout: stdout || '', stderr: stderr || '' });
     };
     try {
-      const r = fn(cmd, cb);
+      const r = withOpt ? fn(cmd, {}, cb) : fn(cmd, cb);
       if (r && typeof r.then === 'function') r.then(fin).catch(() => { });
       else if (r !== undefined && r !== null) fin(r);
     } catch (e) { if (!done) { done = true; resolve(null); } }
@@ -99,7 +103,7 @@ async function exec(cmd) {
     plan.push([c, s]);
   };
   if (execHit) for (const c of cands) if (c.obj === execHit.cand.obj) push(c, execHit.style);
-  for (const c of cands) { push(c, 'direct'); push(c, 'cb'); }
+  for (const c of cands) for (const st of EXEC_STYLES) push(c, st);
   let fallback = null;
   for (const [c, s] of plan) {
     const hit = !!(execHit && execHit.cand.obj === c.obj && execHit.style === s);
@@ -1364,7 +1368,7 @@ async function probeBridge() {
   const cands = bridgeCands();
   log('可选 exec：' + (cands.map((c) => c.label).join(' / ') || '无'));
   for (const c of cands) {
-    for (const st of ['direct', 'cb']) {
+    for (const st of EXEC_STYLES) {
       const t0 = Date.now();
       const r = await execByStyle(c, 'echo WFOK; id -u', st, 5000);
       log('· ' + c.label + ' [' + st + '] ' + (Date.now() - t0) + 'ms → ' + (r

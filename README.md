@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.2.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/weiwei-froze-v1.2.3.zip`
 
 ---
 
@@ -39,7 +39,7 @@
 - 批量冻结 / 解冻（`pm disable-user` / `pm enable`），操作后只刷新本地状态不再全量重扫。
 - 分组 Profile 保存 / 载入、冻结清单 JSON+TXT 导入导出。
 
-### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.2）
+### 手机端 KernelSU WebUI 模块（`ksu-module/weiwei-froze`，v1.2.3）
 
 不驻留后台的 KSU 模块，管理器里打开 WebUI 即可（原生图标 `ksu://icon/<包名>`）：
 
@@ -69,7 +69,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/weiwei-froze-v1.2.2.zip` 传到手机。
+1. 把 `ksu-module/weiwei-froze-v1.2.3.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 
@@ -87,7 +87,7 @@
 │  ├─ module.prop  customize.sh  service.sh
 │  ├─ scripts/backup.sh  scripts/restore.sh
 │  └─ webroot/index.html  style.css  app.js
-├─ ksu-module/weiwei-froze-v1.2.2.zip   # 手机端刷入包
+├─ ksu-module/weiwei-froze-v1.2.3.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -121,6 +121,11 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.2.3（手机端模块 · 桥接四种调用约定全覆盖）
+- 在 v1.2.2 两种（直接返回 / 必须回调）基础上再补两种：`exec(cmd, {})` 与 `exec(cmd, {}, callback)`——部分管理器第 2 个参数是 options 对象，第 3 个才是回调
+- 依次尝试 4 种约定，命中即记住复用；诊断按钮也按 4 种逐个打表
+- 说明：管理器「给 WebUI 授权 root」只代表有权执行，调用约定不匹配同样会拿到空结果，两者是不同层面的问题
 
 ### v1.2.2（手机端模块 · 修「点啥都没反应」）
 - **修根因**：各家管理器 `exec` 调用约定不一致 —— 有的 `exec(cmd)` 直接返回字符串 / Promise，有的**必须传回调** `exec(cmd,(errno,out,err)=>{})`。旧代码只试了不传回调那种，遇到后者会当场抛错，整条链断掉，所有命令静默返回空，表现就是「桥接：可用」但冻结 0 个应用、自检没任何输出。
