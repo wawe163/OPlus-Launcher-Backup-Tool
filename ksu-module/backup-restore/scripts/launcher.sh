@@ -13,7 +13,8 @@
 #   · 覆盖后必须删 -wal/-shm/-journal，否则残留事务重放会把改动冲掉
 #   · 覆盖后 chown 桌面包 UID + restorecon + chmod 660
 
-MOD_DIR=/data/adb/modules/weiwei.froze
+MOD_DIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+[ -z "$MOD_DIR" ] && MOD_DIR=/data/adb/modules/weiwei.backup
 BK_ROOT=/storage/emulated/0/backup
 TMP=/data/local/tmp
 TABLE=singledesktopitems
@@ -22,6 +23,7 @@ PKGS="com.android.launcher com.oplus.launcher com.android.launcher3 com.oppo.lau
 find_sqlite() {
   # 逐个候选实际跑一次 --version，能跑才算（模块自带的 bin/sqlite3 是静态 aarch64，优先级最高）
   for b in "$MOD_DIR/bin/sqlite3" /data/adb/ksu/bin/sqlite3 /data/adb/magisk/sqlite3 \
+           $(ls /data/adb/modules/*/bin/sqlite3 /data/adb/modules/*/system/bin/sqlite3 2>/dev/null) \
            /system/bin/sqlite3 /system/xbin/sqlite3 /system/bin/toybox-sqlite3; do
     if [ -x "$b" ] && [ -n "$("$b" --version 2>/dev/null)" ]; then
       echo "$b"; return 0

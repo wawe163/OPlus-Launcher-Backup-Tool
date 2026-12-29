@@ -12,15 +12,6 @@ STAMP="$1"; shift
 BKROOT="/storage/emulated/0/backup"
 BK="$BKROOT/$STAMP"
 mkdir -p "$BK" || { echo "FAIL cannot create $BK"; exit 1; }
-# 兼容旧版：把 /data/adb/wf-backup 下的旧备份搬到新位置（新位置已有同名则跳过）
-if [ -d /data/adb/wf-backup ]; then
-  for _old in /data/adb/wf-backup/*; do
-    [ -e "$_old" ] || continue
-    _n=$(basename "$_old")
-    if [ ! -e "$BKROOT/$_n" ]; then mv "$_old" "$BKROOT/$_n" 2>/dev/null && rm -rf "$_old" 2>/dev/null; fi
-  done
-fi
-
 TU=/data/user/0
 TUD=/data/user_de/0
 TD=/data/media/0/Android/data

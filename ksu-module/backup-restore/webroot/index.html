@@ -10,7 +10,7 @@
   <header class="topbar">
     <div class="title">备份恢复整理</div>
     <button id="btnProbe" class="btn">诊断</button>
-    <button id="btnRefresh" class="btn primary">刷新列表</button>
+    <button id="btnRefresh" class="btn primary">全量重扫</button>
   </header>
 
   <nav class="tabs">
@@ -23,20 +23,29 @@
   <!-- 冻结管理 -->
   <section id="panel-freeze" class="panel">
     <div class="search-row">
-      <input id="txtSearch" type="text" placeholder="搜索应用名 / 包名" autocomplete="off">
+      <div class="input-wrap">
+        <input id="txtSearch" type="text" placeholder="搜索应用名 / 包名 / 拼音首字母" autocomplete="off">
+        <button id="btnClearSearch" class="btn tiny hidden">清空</button>
+      </div>
       <label class="chk"><input type="checkbox" id="chkAll"> 全选</label>
     </div>
     <div class="toolbar">
       <button id="btnDisable" class="btn danger">冻结勾选</button>
       <button id="btnEnable" class="btn ok">解冻勾选</button>
+      <button id="btnState" class="btn">只刷状态</button>
       <button id="btnSort" class="btn">排序：时间↓</button>
       <button id="btnSaveProfile" class="btn">存分组</button>
       <select id="cmbProfile" class="select"></select>
       <button id="btnLoadProfile" class="btn">载入勾选</button>
       <button id="btnExport" class="btn">导出清单</button>
-      <button id="btnImport" class="btn">导入清单</button>
+      <button id="btnImportToggle" class="btn">导入清单</button>
     </div>
-    <div id="statsFreeze" class="stats">未读取 · 点「刷新列表」</div>
+    <div id="importRow" class="toolbar hidden">
+      <select id="cmbImportFile" class="select grow"></select>
+      <button id="btnImportDo" class="btn primary">导入勾选</button>
+      <button id="btnImportCancel" class="btn">取消</button>
+    </div>
+    <div id="statsFreeze" class="stats">未读取 · 点「全量重扫」</div>
     <div class="bar hidden" id="barWrapFreeze"><i id="barFreeze"></i></div>
     <ul id="freezeList" class="app-list"></ul>
   </section>
@@ -44,7 +53,7 @@
   <!-- 应用备份 -->
   <section id="panel-backup" class="panel hidden">
     <div class="search-row">
-      <input id="txtBackupSearch" type="text" placeholder="搜索应用名 / 包名" autocomplete="off">
+      <input id="txtBackupSearch" type="text" placeholder="搜索应用名 / 包名 / 拼音首字母" autocomplete="off">
       <label class="chk"><input type="checkbox" id="chkBackupSystem"> 含系统包</label>
       <label class="chk"><input type="checkbox" id="chkBackupAll"> 全选</label>
     </div>
@@ -88,8 +97,9 @@
       <button id="btnLbPlan" class="btn primary">生成并预览方案</button>
     </div>
     <div class="toolbar">
-      <select id="cmbLbMode" class="select">
+      <select id="cmbLbMode" class="select grow">
         <option value="learned">沿用布局（保留我现在摆的）</option>
+        <option value="newonly">只补新应用（不动现有）</option>
         <option value="auto">按 18 类全部重排</option>
       </select>
       <button id="btnLbSaveDefault" class="btn">设为默认分组</button>
@@ -97,12 +107,19 @@
     </div>
     <div class="toolbar">
       <button id="btnLbApply" class="btn danger">应用整理</button>
+      <button id="btnLbExport" class="btn">导出 SQL</button>
       <button id="btnLbRollback" class="btn">回滚上次</button>
     </div>
     <div id="statsDesktop" class="stats">未读取 · 先点「环境自检」</div>
     <ul id="desktopList" class="app-list"></ul>
   </section>
 
+  <div id="logbar" class="logbar">
+    <span class="logtitle">运行日志</span>
+    <button id="btnLogCopy" class="btn tiny">复制</button>
+    <button id="btnLogSave" class="btn tiny">导出</button>
+    <button id="btnLogClear" class="btn tiny">清空</button>
+  </div>
   <div id="log" class="log"></div>
 
   <div id="rail" class="rail hidden">
