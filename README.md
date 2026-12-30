@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.1.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.2.zip`
 
 ---
 
@@ -68,7 +68,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/backup-restore-v1.4.1.zip` 传到手机。
+1. 把 `ksu-module/backup-restore-v1.4.2.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 4. **装过旧模块 `weiwei.froze` 的，先卸载旧模块再重启**（否则两个 WebUI 并存）；备份数据在 `内部存储/backup`，卸载不影响。
@@ -88,7 +88,7 @@
 │  ├─ scripts/backup.sh  restore.sh  launcher.sh  icons.sh
 │  ├─ webroot/index.html  style.css  app.js
 │  └─ bin/sqlite3                # 静态 aarch64 sqlite3（16KB page 对齐，另带 sqlite3.4k 兜底）
-├─ ksu-module/backup-restore-v1.4.1.zip   # 手机端刷入包
+├─ ksu-module/backup-restore-v1.4.2.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -122,6 +122,11 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.4.2（手机端模块 · 修 sqlite3 权限）
+- **真因**：zip 安装后 `bin/sqlite3` 落成 `0644`（`-rw-r--r--`），exec 报 Permission denied，并不是 16KB page 对齐问题
+- **修法**：`launcher.sh` 的 `find_sqlite` 对每个候选先 `chmod 755` 再试跑（root 下必成），系统里的 sqlite3 也一并补执行位；`service.sh` 开机补一次 `bin/*` 和 `scripts/*.sh` 权限；`customize.sh` 显式 `chmod 755`
+- 自检新增 `DIAG_BIN`（打印权限位与大小）、`DIAG_RUN`、`DIAG_RUN4K`，以后一眼能看出是权限、格式还是缺失
 
 ### v1.4.1（手机端模块 · 按真机反馈修正）
 - **sqlite3 重做**：换成自己交叉编译的静态 aarch64 sqlite3（3.38.2，`-Wl,-z,max-page-size=16384`，16KB page 内核可执行），体积从 1.6MB 降到 0.9MB；另带 `bin/sqlite3.4k` 兜底，自检失败时会打出 `DIAG_BIN / DIAG_RUN / DIAG_RUN4K` 三行便于定位

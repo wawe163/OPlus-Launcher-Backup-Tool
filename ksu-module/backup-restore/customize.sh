@@ -22,3 +22,5 @@ set_perm_recursive "$MODDIR" 0 0 0755 0644
 set_perm_recursive "$MODDIR/scripts" 0 0 0755 0755
 set_perm_recursive "$MODDIR/webroot" 0 0 0755 0644
 set_perm_recursive "$MODDIR/bin" 0 0 0755 0755
+chmod 755 "$MODDIR/bin/sqlite3" "$MODDIR/bin/sqlite3.4k" 2>/dev/null
+chmod 755 "$MODDIR"/scripts/*.sh 2>/dev/null

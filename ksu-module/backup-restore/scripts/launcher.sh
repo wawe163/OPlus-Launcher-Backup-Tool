@@ -25,9 +25,17 @@ find_sqlite() {
   for b in "$MOD_DIR/bin/sqlite3" "$MOD_DIR/bin/sqlite3.4k" /data/adb/ksu/bin/sqlite3 /data/adb/magisk/sqlite3 \
            $(ls /data/adb/modules/*/bin/sqlite3 /data/adb/modules/*/system/bin/sqlite3 2>/dev/null) \
            /system/bin/sqlite3 /system/xbin/sqlite3 /system/bin/toybox-sqlite3; do
-    if [ -x "$b" ] && [ -n "$("$b" --version 2>/dev/null)" ]; then
+    [ -f "$b" ] || continue
+    # zip 安装后经常是 0644：先自己补执行位（root 下一定成功）
+    [ -x "$b" ] || chmod 755 "$b" 2>/dev/null
+    [ -x "$b" ] || continue
+    if [ -n "$("$b" --version 2>/dev/null)" ]; then
       echo "$b"; return 0
     fi
+  done
+  # 系统里的 sqlite3 也可能是 0644
+  for b in /system/bin/sqlite3 /system/xbin/sqlite3; do
+    [ -f "$b" ] && [ ! -x "$b" ] && chmod 755 "$b" 2>/dev/null
   done
   c=$(command -v sqlite3 2>/dev/null)
   if [ -n "$c" ] && [ -x "$c" ] && [ -n "$("$c" --version 2>/dev/null)" ]; then echo "$c"; return 0; fi
