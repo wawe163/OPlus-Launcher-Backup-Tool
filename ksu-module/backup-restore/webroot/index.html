@@ -53,7 +53,7 @@
       <button id="btnImportCancel" class="btn">取消</button>
     </div>
     <div id="statsFreeze" class="stats">未读取 · 点「全量重扫」</div>
-    <div class="bar hidden" id="barWrapFreeze"><i id="barFreeze"></i></div>
+    <div class="bar hidden" id="barWrapFreeze"><i id="barFreeze"></i><em id="txtFreeze"></em></div>
     <ul id="freezeList" class="app-list"></ul>
   </section>
 
@@ -72,7 +72,7 @@
     </div>
     <div id="statsBackup" class="stats">未读取 · 点「加载列表」</div>
     <div id="pathBackup" class="path">备份保存到 内部存储/backup/&lt;时间戳&gt;/&lt;包名&gt;/</div>
-    <div class="bar hidden" id="barWrapBackup"><i id="barBackup"></i></div>
+    <div class="bar hidden" id="barWrapBackup"><i id="barBackup"></i><em id="txtBackup"></em></div>
     <ul id="backupList" class="app-list"></ul>
   </section>
 
@@ -83,6 +83,13 @@
       <button id="btnLoadBackup" class="btn">读取备份</button>
       <label class="chk"><input type="checkbox" id="chkRestoreSystem"> 含系统包</label>
     </div>
+    <div class="search-row">
+      <select id="cmbRMode" class="select grow">
+        <option value="all">全部恢复（APK + 数据）</option>
+        <option value="apk">只恢复 APK（不带数据）</option>
+        <option value="data">只恢复数据（保留现装 APK）</option>
+      </select>
+    </div>
     <div id="pathRestore" class="path">备份位置：内部存储/backup/</div>
     <div class="toolbar">
       <button id="btnRestore" class="btn ok">恢复勾选</button>
@@ -92,7 +99,7 @@
       <button id="btnPickNone" class="btn">取消</button>
     </div>
     <div id="statsRestore" class="stats">未读取 · 点「读取备份」</div>
-    <div class="bar hidden" id="barWrapRestore"><i id="barRestore"></i></div>
+    <div class="bar hidden" id="barWrapRestore"><i id="barRestore"></i><em id="txtRestore"></em></div>
     <ul id="restoreList" class="app-list"></ul>
   </section>
 
@@ -118,6 +125,7 @@
       <button id="btnLbRollback" class="btn">回滚上次</button>
     </div>
     <div id="statsDesktop" class="stats">未读取 · 先点「环境自检」</div>
+    <div class="bar hidden" id="barWrapDesktop"><i id="barDesktop"></i><em id="txtDesktop"></em></div>
     <ul id="desktopList" class="app-list"></ul>
   </section>
 

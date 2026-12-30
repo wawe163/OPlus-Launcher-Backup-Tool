@@ -211,17 +211,19 @@ $btnRsBrowse.Location = New-Object System.Drawing.Point(648, 11)
 $btnRsBrowse.Size = New-Object System.Drawing.Size(70, 26)
 $tabRestore.Controls.Add($btnRsBrowse)
 
-$chkRsData = New-Object System.Windows.Forms.CheckBox
-$chkRsData.Text = '恢复私有数据（需 Root）'
-$chkRsData.Checked = $true
-$chkRsData.Location = New-Object System.Drawing.Point(78, 46)
-$chkRsData.Size = New-Object System.Drawing.Size(180, 20)
-$tabRestore.Controls.Add($chkRsData)
+# 恢复方式：全部 / 只装 APK / 只回写数据（数据需 Root）
+$cmbRsMode = New-Object System.Windows.Forms.ComboBox
+$cmbRsMode.DropDownStyle = 'DropDownList'
+$cmbRsMode.Location = New-Object System.Drawing.Point(78, 44)
+$cmbRsMode.Size = New-Object System.Drawing.Size(196, 24)
+[void]$cmbRsMode.Items.AddRange(@('全部恢复（APK + 数据）', '只恢复 APK（不带数据）', '只恢复数据（保留现装 APK）'))
+$cmbRsMode.SelectedIndex = 0
+$tabRestore.Controls.Add($cmbRsMode)
 
 $chkRsSystem = New-Object System.Windows.Forms.CheckBox
 $chkRsSystem.Text = '包含系统/厂商包'
-$chkRsSystem.Location = New-Object System.Drawing.Point(270, 46)
-$chkRsSystem.Size = New-Object System.Drawing.Size(150, 20)
+$chkRsSystem.Location = New-Object System.Drawing.Point(284, 46)
+$chkRsSystem.Size = New-Object System.Drawing.Size(140, 20)
 $tabRestore.Controls.Add($chkRsSystem)
 
 $btnRsReport = New-Object System.Windows.Forms.Button
@@ -282,7 +284,7 @@ $lvRestore.GridLines = $true
 $tabRestore.Controls.Add($lvRestore)
 
 # 恢复页控件置顶，避免被日志框遮挡
-foreach ($c in @($lblRsDir, $txtRsDir, $btnRsBrowse, $chkRsData, $chkRsSystem, $btnRsReport,
+foreach ($c in @($lblRsDir, $txtRsDir, $btnRsBrowse, $cmbRsMode, $chkRsSystem, $btnRsReport,
                  $btnRsPickMissing, $btnRsPickOlder, $btnRsPickAll, $btnRsPickNone, $btnRestore, $lvRestore)) {
     $tabRestore.Controls.SetChildIndex($c, 0)
 }
@@ -758,12 +760,21 @@ $btnRestore.Add_Click({
         [System.Windows.Forms.MessageBox]::Show('请先点「读取备份列表」并在列表里勾选要恢复的应用。') | Out-Null
         return
     }
+    $mode = [int]$cmbRsMode.SelectedIndex
+    $dataOnly = ($mode -eq 2)
+    $modeTxt = @('安装包 + 私有数据', '只安装包（不动数据）', '只回写私有数据（保留现装 APK）')[$mode]
+    if ($mode -eq 2) {
+        $r2 = [System.Windows.Forms.MessageBox]::Show(
+            '只恢复数据会保留手机上的现装版本，要求应用已安装；版本差得太多仍可能闪退。继续？',
+            '只恢复数据', 'OKCancel', 'Warning')
+        if ($r2 -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    }
     $r = [System.Windows.Forms.MessageBox]::Show(
-        ("将恢复勾选的 {0} 个应用（安装包 + 私有数据），期间会临时关闭 ColorOS 安装校验。确认开始？" -f $pkgs.Count),
+        ("将恢复勾选的 {0} 个应用（{1}），期间会临时关闭 ColorOS 安装校验。确认开始？" -f $pkgs.Count, $modeTxt),
         '确认恢复', 'OKCancel', 'Warning')
     if ($r -ne [System.Windows.Forms.DialogResult]::OK) { return }
     Invoke-Background {
-        Start-Restore -BackupDir $dir -Packages $pkgs -IncludeSystem:$chkRsSystem.Checked -RestoreData:$chkRsData.Checked
+        Start-Restore -BackupDir $dir -Packages $pkgs -IncludeSystem:$chkRsSystem.Checked -RestoreData:($mode -ne 1) -SkipApk:$dataOnly
     }
 })
 

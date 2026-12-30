@@ -144,7 +144,14 @@ function Get-PackageMeta {
     if ($Dumps -match 'nonLocalizedLabel=([^\r\n\s}]+)') { $name = $Matches[1].Trim('"') }
     if (-not $name -and $script:AppNameTable.ContainsKey($Pkg)) { $name = $script:AppNameTable[$Pkg] }
     if (-not $name) { $name = ($Pkg -split '\.')[-1] }
-    return [pscustomobject]@{ Pkg = $Pkg; VC = $vc; VN = $vn; Name = $name }
+    # 已授予的运行时/安装权限：重装或单独恢复数据后系统会回落成默认拒绝，
+    # 不少应用缺权限启动即崩，所以备份时记录下来，恢复时补回。
+    $perms = @()
+    foreach ($m in [regex]::Matches($Dumps, '([a-zA-Z0-9_.]+\.permission\.[A-Z0-9_]+): granted=true')) {
+        $perm = $m.Groups[1].Value
+        if ($perms -notcontains $perm) { $perms += $perm }
+    }
+    return [pscustomobject]@{ Pkg = $Pkg; VC = $vc; VN = $vn; Name = $name; Perms = $perms }
 }
 
 # 批量取元信息：一次全量 dumpsys package 本地解析 versionName/label，替代逐包 su 往返
@@ -617,7 +624,7 @@ function Get-ApkRemotePaths {
 # 备份模块
 # =====================================================================
 function Write-BackupMetaJson {
-    param([string]$DestDir, [string]$Pkg, $Meta, [int64]$Stamp)
+    param([string]$DestDir, [string]$Pkg, $Meta, [int64]$Stamp, [string[]]$Perms)
     $jsonPath = Join-Path $DestDir ("!BackupInfo!" + $Pkg + ".json")
     # 钛备份式多版本：同包保留最近 3 份备份记录（不同时间戳的 tar 文件并存）
     $list = @()
@@ -633,6 +640,7 @@ function Write-BackupMetaJson {
         name        = $Meta.Name
         versionCode = $Meta.VC
         versionName = $Meta.VN
+        perms       = @($Perms)
     }) + $list
     $list = @($list | Select-Object -First 3)
     $json = [pscustomobject]@{
@@ -746,12 +754,14 @@ function Start-Backup {
         try {
             Write-Log ("  APK: " + (Backup-Apk $pkg $DestDir $Stamp $workDir))
             if (-not $SkipData) {
+                # 先在手机上停掉应用再打包：运行中打包会把 sqlite / SharedPreferences 拷成半状态，恢复后一开就闪退
+                [void](Invoke-Root "am force-stop $pkg")
                 foreach ($k in 'data','user','user_de') {
                     $r = Backup-DataKind $pkg $k $DestDir $Stamp $workDir -ExcludeCache:$ExcludeCache
                     if ($null -ne $r) { Write-Log "  $k : $r" }
                 }
             }
-            Write-BackupMetaJson $DestDir $pkg $meta $Stamp
+            Write-BackupMetaJson $DestDir $pkg $meta $Stamp -Perms $meta.Perms
             Write-Log "  元信息已写入" 'ok'
         } catch {
             Write-Log "  备份失败: $($_.Exception.Message)" 'err'
@@ -807,6 +817,7 @@ function Get-BackupManifest {
                 UserMB     = & $size $user
                 UserDeMB   = & $size $userde
                 IsSystem   = ($j.pkg -match $script:SystemPrefix)
+                Perms      = @($b.perms | Where-Object { $_ })
             })
         }
     }
@@ -997,6 +1008,17 @@ function Install-ApkRow {
     return ($r -join ' ')
 }
 
+# 按备份记录补回运行时权限：重装/只恢复数据后系统会把权限回落成默认拒绝，缺权限的 App 启动即崩。
+# 一次 shell 调用批量 grant，失败的（非 runtime 权限、未声明权限）静默忽略。
+function Grant-RowPerms {
+    param($Row)
+    $perms = @($Row.Perms | Where-Object { $_ })
+    if ($perms.Count -eq 0) { return 0 }
+    $script = ($perms | ForEach-Object { "pm grant --user 0 $($Row.Pkg) $_ >/dev/null 2>&1 && echo G" }) -join '; '
+    $out = Invoke-Root $script
+    return (@($out | Where-Object { $_ -match '^G$' }).Count)
+}
+
 function Restore-DataKind {
     param($Row, [string]$Kind, [string]$WorkDir)
     $file = $Row."${Kind}File"
@@ -1025,18 +1047,31 @@ function Restore-DataKind {
     $uid = Get-PkgUid $pkg
     if (-not $uid) { return '跳过:取不到uid（应用未安装）' }
 
+    # 回写要点（否则恢复后一开就闪退）：
+    #   1) 目录原有 SELinux 上下文要原样还原 —— restorecon 会把每应用的 category 抹掉，应用随即被拒访问自己的数据；
+    #   2) 属主指向当前 uid，顶层目录 700；
+    #   3) 外部存储目录归 media_rw，不要改成应用 uid。
+    if ($Kind -eq 'data') {
+        $owner = 'media_rw:media_rw'
+    } else {
+        $owner = "${uid}:${uid}"
+    }
     $sh = "export PATH=/system/bin:/system/xbin:/vendor/bin`n" +
           "am force-stop $pkg`n" +
           "rm -rf `"$remoteEx`"; mkdir -p `"$remoteEx`"`n" +
           "if ! tar -xzf `"$remoteTgz`" -C `"$remoteEx`" 2>/dev/null; then echo UNTAR_FAIL; rm -rf `"$remoteEx`" `"$remoteTgz`"; exit 0; fi`n" +
           "if [ ! -d `"$remoteEx/$pkg`" ]; then echo NO_PKG_DIR; rm -rf `"$remoteEx`" `"$remoteTgz`"; exit 0; fi`n" +
           "if [ -z `"`$(find `"$remoteEx/$pkg`" -type f 2>/dev/null | head -1)`" ]; then echo EMPTY; rm -rf `"$remoteEx`" `"$remoteTgz`"; exit 0; fi`n" +
+          "CTX=`"`$(ls -Zd `"$target`" 2>/dev/null | awk '{print `$1}')`"`n" +
           "[ -d `"$target`" ] && mv `"$target`" `"${target}_old`"`n" +
           "mkdir -p `"$target`"`n" +
           "cp -a `"$remoteEx/$pkg/.`" `"$target`"/`n" +
-          "chown -R ${uid}:${uid} `"$target`"`n" +
-          "restorecon -RF `"$target`"`n" +
+          "chown -R $owner `"$target`" 2>/dev/null || chown -R 1023:1023 `"$target`" 2>/dev/null`n" +
+          "chmod 700 `"$target`" 2>/dev/null`n" +
+          "if [ -n `"`$CTX`" ]; then chcon -R `"`$CTX`" `"$target`" 2>/dev/null || restorecon -RF `"$target`" 2>/dev/null; " +
+          "else restorecon -RF `"$target`" 2>/dev/null; fi`n" +
           "rm -rf `"${target}_old`" `"$remoteEx`" `"$remoteTgz`"`n" +
+          "am force-stop $pkg`n" +
           "echo RESTORED"
     $shPath = Join-Path $WorkDir 'rst.sh'
     Set-Content -LiteralPath $shPath -Value $sh -Encoding ASCII
@@ -1094,7 +1129,8 @@ function Start-Restore {
 
     $installed = Get-InstalledPackageSet
     $total = $targets.Count
-    Write-Log ("目标应用: {0} 个" -f $total) 'head'
+    $modeTxt = if ($SkipApk) { '只恢复数据（保留现装 APK）' } elseif ($RestoreData) { 'APK + 数据' } else { '只恢复 APK（不带数据）' }
+    Write-Log ("目标应用: {0} 个 · 方式: {1}" -f $total, $modeTxt) 'head'
     Disable-OplusGuard
 
     $i = 0
@@ -1120,6 +1156,12 @@ function Start-Restore {
                 Start-Sleep -Seconds 1
             }
         }
+
+        # 权限：装过 APK 或只恢复数据都要补，缺权限的 App 会启动即崩
+        try {
+            $gotPerm = Grant-RowPerms $row
+            if ($gotPerm -gt 0) { Write-Log "  权限: 已补回 $gotPerm 项" }
+        } catch { Write-Log "  权限: 补回失败 $($_.Exception.Message)" 'warn' }
 
         if ($RestoreData) {
             foreach ($k in 'data','user','user_de') {

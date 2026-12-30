@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.2.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.4.zip`
 
 ---
 
@@ -68,7 +68,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/backup-restore-v1.4.2.zip` 传到手机。
+1. 把 `ksu-module/backup-restore-v1.4.4.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 4. **装过旧模块 `weiwei.froze` 的，先卸载旧模块再重启**（否则两个 WebUI 并存）；备份数据在 `内部存储/backup`，卸载不影响。
@@ -88,7 +88,7 @@
 │  ├─ scripts/backup.sh  restore.sh  launcher.sh  icons.sh
 │  ├─ webroot/index.html  style.css  app.js
 │  └─ bin/sqlite3                # 静态 aarch64 sqlite3（16KB page 对齐，另带 sqlite3.4k 兜底）
-├─ ksu-module/backup-restore-v1.4.2.zip   # 手机端刷入包
+├─ ksu-module/backup-restore-v1.4.4.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -122,6 +122,16 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.4.4（手机端模块 + PC 端 · 修复恢复后闪退 + 全操作进度条 + 恢复方式）
+- **恢复后一开就闪退（核心修复）**：回写数据时把每应用目录的 SELinux 上下文（含 `s0:c<uid>,c<uid>` 这类 per-app category）先记下、解包后原样 `chcon -R` 还原。之前只做 `restorecon -RF`，会把 category 抹掉，应用随即被拒访问自己的数据目录，启动即崩
+- **备份前先停应用**：`backup.sh` / PC `Start-Backup` 打包数据前都先 `am force-stop`，避免把运行中的 sqlite / SharedPreferences 拷成半状态
+- **权限补回**：备份时记录已授予的运行时/安装权限（手机端 `perms.txt` + `meta.json` 的 `perms`；PC 写进 `!BackupInfo!*.json`），恢复时逐条 `pm grant --user 0`，重装或只恢复数据后不再因缺权限崩溃
+- **属主与权限位**：`/data/user/0`、`/data/user_de/0` 归当前 uid 且顶层 700；`Android/data` 归 `media_rw`，不再错误改成应用 uid
+- **恢复方式三选**（手机端下拉 + PC 端下拉）：全部（APK + 数据）/ 只恢复 APK（不带数据）/ 只恢复数据（保留现装 APK）
+- **进度条覆盖全部操作**：读取应用、冻结/解冻（按 12 个一批累计）、只刷状态、备份（每批 4 个）、恢复（每批 4 个）、桌面整理（自检/读取/生成方案/写 SQL/写库/校验/回滚）都带百分比与当前包名/行数；桌面整理页新增独立进度条
+- **修复 v1.4.3 开发中引入的脚本错误**：补齐被误删的 `buildAllApps / loadDumpMeta / currentStamp / sortMode` 等声明
+- **PC 端同步**：`engine/Engine.ps1` 的 `Restore-DataKind` 改为「先记上下文 → 替换目录 → chown/chmod → chcon 还原」，新增 `Grant-RowPerms`；`PhoneAssistant.ps1` 恢复页把「恢复私有数据」勾选框换成三档下拉
 
 ### v1.4.2（手机端模块 · 修 sqlite3 权限）
 - **真因**：zip 安装后 `bin/sqlite3` 落成 `0644`（`-rw-r--r--`），exec 报 Permission denied，并不是 16KB page 对齐问题

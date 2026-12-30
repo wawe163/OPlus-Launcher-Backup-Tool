@@ -85,13 +85,22 @@ function stampNow() {
 }
 const busy = {};
 function setStats(id, txt) { const el = $(id); if (el) el.textContent = txt; }
-function setProg(which, pct) {
-  const wrap = $('barWrap' + which), inner = $('bar' + which);
+const PROG_TEXT = { 6: '读取包列表…', 20: '读取包列表…', 25: '读取系统包…', 45: '读取安装时间…',
+  60: '读取应用名…', 75: '读取版本信息…', 92: '读取冻结状态…' };
+
+function setProg(which, pct, text) {
+  const wrap = $('barWrap' + which), inner = $('bar' + which), lab = $('txt' + which);
   if (!wrap || !inner) return;
-  if (pct == null) { wrap.classList.add('hidden'); return; }
+  if (pct == null) { wrap.classList.add('hidden'); if (lab) lab.textContent = ''; return; }
   wrap.classList.remove('hidden');
-  inner.style.width = Math.max(2, Math.min(100, pct)) + '%';
+  const v = Math.max(2, Math.min(100, pct));
+  inner.style.width = v + '%';
+  if (lab) lab.textContent = text || (v >= 100 ? '完成' : v.toFixed(0) + '%');
 }
+function hideProgSoon(which, ms) {
+  setTimeout(() => setProg(which, null), ms || 900);
+}
+
 function withTimeout(p, ms, label) {
   return Promise.race([
     p,
@@ -463,43 +472,7 @@ function iconEl(pkg, label) {
   return el;
 }
 
-async function hydrateIcons(pkgs) {
-  const need = [];
-  const seen = {};
-  for (const p of pkgs) {
-    if (!p || seen[p] || iconCache.has(p)) continue;
-    seen[p] = 1; need.push(p);
-    if (need.length >= 3) break;
-  }
-  if (!need.length) return;
-  need.forEach((p) => iconCache.set(p, ''));
-  await fillIcons(need);
-  document.querySelectorAll('.icon[data-pkg]').forEach((el) => {
-    const url = iconCache.get(el.dataset.pkg);
-    if (url && !el.querySelector('img')) setIconImg(el, url);
-  });
-}
-
-async function fillIcons(list) {
-  const p = list.filter(Boolean).slice(0, 3);
-  if (!p.length) return 0;
-  const out = await sh('sh ' + MOD_DIR + '/scripts/icons.sh ' + p.join(' '));
-  let got = 0;
-  String(out || '').split('\n').forEach((line) => {
-    const i = line.indexOf('\t');
-    if (i <= 0) return;
-    const pkg = line.slice(0, i).trim();
-    const b = line.slice(i + 1).replace(/\s+/g, '');
-    if (!pkg || b.length < 200) return;
-    const url = 'data:image/' + (b.startsWith('UklGR') ? 'webp' : (b.startsWith('/9j') ? 'jpeg' : 'png')) + ';base64,' + b;
-    iconCache.set(pkg, url);
-    idbPut(pkg, url);
-    got++;
-  });
-  return got;
-}
-
-// ---------- 安装时间 / 版本：dumpsys 一次解析，缓存 24 小时 ----------
+// ---------- 元信息缓存 / 全量读取 ----------
 const META_KEY = 'br.meta.v1';
 let dumpMetaCache = null;
 async function loadDumpMeta(force) {
@@ -564,9 +537,88 @@ async function buildAllApps(prog) {
   });
 }
 
-// ---------- 分块渲染（长列表不一次性建 800 个节点） ----------
 const CHUNK = 80;
 const lists = {};
+
+async function hydrateIcons(pkgs) {
+  const need = [];
+  const seen = {};
+  for (const p of pkgs) {
+    if (!p || seen[p] || iconCache.has(p)) continue;
+    seen[p] = 1; need.push(p);
+    if (need.length >= 4) break;
+  }
+  if (!need.length) return;
+  need.forEach((p) => iconCache.set(p, ''));
+  await fillIcons(need);
+  paintIcons();
+}
+
+// 元信息一次查多个，base64 单独按需取；大图分片，避免单行回传过长被截断
+const ICON_CHUNK = 12000;
+async function fillIcons(list) {
+  const p = list.filter(Boolean).slice(0, 6);
+  if (!p.length) return 0;
+  const meta = await sh('sh ' + MOD_DIR + '/scripts/icons.sh ' + p.join(' '));
+  const jobs = [];
+  String(meta || '').split(/\r?\n/).forEach((line) => {
+    const f = line.split('\t');
+    if (f.length < 3) return;
+    const pkg = (f[0] || '').trim();
+    const ent = (f[1] || '').trim();
+    const size = parseInt(f[2], 10) || 0;
+    if (pkg && ent) jobs.push({ pkg, ent, size });
+  });
+  let got = 0;
+  for (const j of jobs) {
+    const b64 = await fetchIconB64(j);
+    if (!b64 || b64.length < 40) { iconCache.set(j.pkg, ''); continue; }
+    const url = 'data:image/' + (b64.startsWith('UklGR') ? 'webp' : (b64.startsWith('/9j') ? 'jpeg' : 'png')) + ';base64,' + b64;
+    iconCache.set(j.pkg, url);
+    idbPut(j.pkg, url);
+    got++;
+  }
+  return got;
+}
+
+async function fetchIconB64(j) {
+  const base = 'sh ' + MOD_DIR + '/scripts/icons.sh get "' + j.pkg + '" "' + j.ent + '"';
+  const full = Math.ceil((j.size || 0) / 3) * 4 + 16;
+  if (full <= ICON_CHUNK) {
+    return String(await sh(base) || '').replace(/\s+/g, '');
+  }
+  let out = '';
+  for (let s = 1; s <= full + ICON_CHUNK; s += ICON_CHUNK) {
+    const part = String(await sh(base + ' ' + s + ' ' + ICON_CHUNK) || '').replace(/\s+/g, '');
+    if (!part) break;
+    out += part;
+    if (part.length < ICON_CHUNK) break;
+  }
+  return out;
+}
+
+function paintIcons() {
+  document.querySelectorAll('.icon[data-pkg]').forEach((el) => {
+    const url = iconCache.get(el.dataset.pkg);
+    if (url && !el.querySelector('img')) setIconImg(el, url);
+  });
+}
+
+async function retryIcons(key) {
+  const st = lists[key];
+  if (!st) return;
+  const miss = [];
+  for (const a of st.items.slice(0, st.idx)) {
+    if (a && a.pkg && !iconCache.get(a.pkg)) miss.push(a.pkg);
+    if (miss.length >= 4) break;
+  }
+  for (const p of miss) {
+    if (iconCache.get(p)) continue;
+    await fillIcons([p]);
+  }
+  paintIcons();
+}
+
 function renderChunked(key, ulId, items, itemFn, iconPkgs) {
   const ul = $(ulId);
   ul.innerHTML = '';
@@ -582,24 +634,6 @@ function renderChunked(key, ulId, items, itemFn, iconPkgs) {
   retryIcons(key);
 }
 
-async function retryIcons(key) {
-  const st = lists[key];
-  if (!st) return;
-  const miss = [];
-  for (const a of st.items.slice(0, st.idx)) {
-    if (a && a.pkg && !iconCache.get(a.pkg)) miss.push(a.pkg);
-    if (miss.length >= 4) break;
-  }
-  if (!miss.length) return;
-  for (const p of miss) {
-    if (iconCache.get(p)) continue;
-    await fillIcons([p]);
-  }
-  document.querySelectorAll('.icon[data-pkg]').forEach((el) => {
-    const url = iconCache.get(el.dataset.pkg);
-    if (url && !el.querySelector('img')) setIconImg(el, url);
-  });
-}
 function appendChunk(key, iconPkgs) {
   const st = lists[key];
   if (!st || !st.items) return;
@@ -744,14 +778,14 @@ async function loadApps(force) {
   setProg('Freeze', 4);
   try {
     const built = await withTimeout(buildAllApps((p) => {
-      setProg('Freeze', p);
+      setProg('Freeze', p, PROG_TEXT[p] || '读取中 ' + p + '%');
       if (p === 25) setStats('statsFreeze', '读取中：包列表…');
       else if (p === 45) setStats('statsFreeze', '读取中：系统包…');
       else if (p === 75) setStats('statsFreeze', '读取中：安装时间…');
       else if (p === 92) setStats('statsFreeze', '读取中：冻结状态…');
     }), 90000, '读取应用列表');
     apps = built;
-    setProg('Freeze', 100);
+    setProg('Freeze', 100, '已读取 ' + apps.length + ' 个');
     renderFreeze();
     log(`应用清单：${apps.length} 个`);
   } catch (e) {
@@ -768,13 +802,20 @@ async function refreshStateOnly() {
   if (!apps.length) { loadApps(); return; }
   if (busy.state) return;
   busy.state = true;
+  setProg('Freeze', 30, '读取冻结状态…');
   try {
+    await tick();
     const disabled = new Set(String(await sh('pm list packages -d') || '').split(/\r?\n/)
       .map((s) => s.replace('package:', '').trim()).filter(Boolean));
     apps.forEach((a) => { a.state = disabled.has(a.pkg) ? 'disabled' : 'enabled'; });
     renderFreeze();
+    setProg('Freeze', 100, '状态已刷新');
+    setTimeout(() => setProg('Freeze', null), 700);
     toast('状态已刷新');
-  } catch (e) { toast('刷新失败：' + ((e && e.message) || e)); }
+  } catch (e) {
+    setProg('Freeze', null);
+    toast('刷新失败：' + ((e && e.message) || e));
+  }
   busy.state = false;
 }
 
@@ -801,11 +842,17 @@ async function applyFreeze(action) {
   $('btnDisable').textContent = '冻结勾选';
   $('btnEnable').textContent = '解冻勾选';
   busy.apply = true;
-  setProg('Freeze', 30);
-  setStats('statsFreeze', `正在${act} ${sel.length} 个…`);
   const cmd = action === 'disable' ? 'pm disable-user --user 0' : 'pm enable';
-  const out = await sh('for p in ' + sel.join(' ') + '; do if ' + cmd + ' "$p" >/dev/null 2>&1; then printf "OK\\t%s\\n" "$p"; else printf "FAIL\\t%s\\n" "$p"; fi; done');
-  setProg('Freeze', 100);
+  const CHA = 12;
+  let out = '';
+  for (let i = 0; i < sel.length; i += CHA) {
+    const part = sel.slice(i, i + CHA);
+    setProg('Freeze', ((i + part.length) / sel.length) * 100,
+      `${act} ${Math.min(i + part.length, sel.length)}/${sel.length}`);
+    setStats('statsFreeze', `正在${act} ${i + 1}-${i + part.length}/${sel.length}…`);
+    await tick();
+    out += String(await sh('for p in ' + part.join(' ') + '; do if ' + cmd + ' "$p" >/dev/null 2>&1; then printf "OK\\t%s\\n" "$p"; else printf "FAIL\\t%s\\n" "$p"; fi; done') || '') + '\n';
+  }
   const okSet = new Set(), badSet = new Set();
   String(out || '').split(/\r?\n/).forEach((line) => {
     const f = line.split('\t');
@@ -1052,11 +1099,13 @@ async function doBackup() {
   setProg('Backup', 2);
   let ok = 0;
   const failed = [];
-  const CH = 8;
+  const CH = 4;
   for (let i = 0; i < todo.length; i += CH) {
     const chunk = todo.slice(i, i + CH);
-    setStats('statsBackup', `备份中 ${i + 1}-${i + chunk.length}/${todo.length}`);
-    setProg('Backup', ((i + chunk.length) / todo.length) * 100);
+    const doneN = Math.min(i + chunk.length, todo.length);
+    setStats('statsBackup', `备份中 ${i + 1}-${doneN}/${todo.length} · ${chunk[0]}`);
+    setProg('Backup', (doneN / todo.length) * 100, `备份 ${doneN}/${todo.length} · ${nameOf(chunk[0])}`);
+    await tick();
     const out = await sh(`${pre}sh ${MOD_DIR}/scripts/backup.sh ${stamp} ${chunk.join(' ')}`);
     const lines = String(out || '').trim().split(/\r?\n/).filter(Boolean);
     chunk.forEach((p) => { if (lines.some((l) => l.startsWith('OK ' + p + ' '))) ok++; else failed.push(p); });
@@ -1281,17 +1330,25 @@ async function doRestore() {
   busy.rs2 = true;
   const freeMB = await freeSpaceMB();
   if (freeMB != null && freeMB < 300) { setStats('statsRestore', `剩余空间 ${freeMB}MB，先清空间再恢复`); busy.rs2 = false; return; }
-  log(`恢复开始：${sel.length} 个 ← ${BK_ROOT}/${currentStamp}` + (freeMB != null ? ` · 剩余 ${freeMB}MB` : ''));
+  const rmode = ($('cmbRMode') && $('cmbRMode').value) || 'all';
+  const RMODE_TEXT = { all: 'APK+数据', apk: '只 APK', data: '只数据' };
+  const preR = rmode === 'all' ? '' : 'WF_RMODE=' + rmode + ' ';
+  if (rmode === 'data' && !restoreApps.filter((a) => sel.includes(a.pkg)).every((a) => a.installed)) {
+    toast('「只恢复数据」要求应用已安装，未安装的会被跳过');
+  }
+  log(`恢复开始：${sel.length} 个 ← ${BK_ROOT}/${currentStamp} · 方式 ${RMODE_TEXT[rmode]}` + (freeMB != null ? ` · 剩余 ${freeMB}MB` : ''));
   await sh('for g in ' + GUARD.join(' ') + '; do pm disable-user "$g" >/dev/null 2>&1; done');
   setProg('Restore', 2);
   let ok = 0;
   const failed = [];
-  const CH = 8;
+  const CH = 4;
   for (let i = 0; i < sel.length; i += CH) {
     const chunk = sel.slice(i, i + CH);
-    setStats('statsRestore', `恢复中 ${i + 1}-${i + chunk.length}/${sel.length}`);
-    setProg('Restore', ((i + chunk.length) / sel.length) * 100);
-    const out = await sh(`sh ${MOD_DIR}/scripts/restore.sh ${currentStamp} ${chunk.join(' ')}`);
+    const doneN = Math.min(i + chunk.length, sel.length);
+    setStats('statsRestore', `恢复中 ${i + 1}-${doneN}/${sel.length} · ${chunk[0]}`);
+    setProg('Restore', (doneN / sel.length) * 100, `恢复 ${doneN}/${sel.length} · ${nameOf(chunk[0])}`);
+    await tick();
+    const out = await sh(`${preR}sh ${MOD_DIR}/scripts/restore.sh ${currentStamp} ${chunk.join(' ')}`);
     log(String(out || '').trim());
     const done = new Set();
     String(out || '').split(/\r?\n/).forEach((l) => { const m = /^RESTORED (\S+)/.exec(l); if (m) done.add(m[1]); });
@@ -1299,7 +1356,7 @@ async function doRestore() {
   }
   if (failed.length) {
     log(`重试 ${failed.length} 个：` + failed.join(', '));
-    const out = await sh(`sh ${MOD_DIR}/scripts/restore.sh ${currentStamp} ${failed.join(' ')}`);
+    const out = await sh(`${preR}sh ${MOD_DIR}/scripts/restore.sh ${currentStamp} ${failed.join(' ')}`);
     log(String(out || '').trim());
     const done = new Set();
     String(out || '').split(/\r?\n/).forEach((l) => { const m = /^RESTORED (\S+)/.exec(l); if (m) done.add(m[1]); });
@@ -1326,7 +1383,7 @@ async function doRestore() {
   busy.rs2 = false;
   log(`恢复完成：成功 ${ok}/${sel.length} · 失败 ${failed.length}` + (bad.length ? ' · 复核异常：' + bad.join(', ') : ''));
   const hints = [...new Set(failed.map((p) => classifyInstallError(String(vout || ''))))].filter(Boolean);
-  const doneMsg = `恢复完成 成功 ${ok}/${sel.length}` + (failed.length ? ` · 失败 ${failed.length}${hints.length ? '（' + hints.join('；') + '）' : ''}` : '') + (bad.length ? ' · 复核异常 ' + bad.length : '');
+  const doneMsg = `恢复完成（${RMODE_TEXT[rmode]}）成功 ${ok}/${sel.length}` + (failed.length ? ` · 失败 ${failed.length}${hints.length ? '（' + hints.join('；') + '）' : ''}` : '') + (bad.length ? ' · 复核异常 ' + bad.length : '');
   toast(`恢复 ${ok}/${sel.length}`);
   await loadRestoreList();
   setStats('statsRestore', doneMsg);
@@ -1613,8 +1670,11 @@ async function lbEnvCheck() {
   if (busy.lb) { toast('正在检查，请稍等'); return; }
   busy.lb = true;
   setStats('statsDesktop', '正在自检环境…');
+  setProg('Desktop', 8, '自检：sqlite3 / 桌面库');
   try {
+    await tick();
     const out = await withTimeout(sh('sh ' + LB_SH + ' check 2>&1'), 30000, '环境自检');
+    setProg('Desktop', 100, '自检完成');
     const env = {};
     for (const line of String(out || '').split('\n')) {
       const i = line.indexOf('=');
@@ -1635,6 +1695,7 @@ async function lbEnvCheck() {
     setStats('statsDesktop', '自检失败：' + ((e && e.message) || e));
     log('[失败] 环境自检：' + ((e && e.message) || e));
   }
+  hideProgSoon('Desktop');
   busy.lb = false;
 }
 
@@ -1642,8 +1703,11 @@ async function lbRead() {
   if (busy.lb) { toast('正在读取，请稍等'); return; }
   busy.lb = true;
   setStats('statsDesktop', '正在读取当前桌面布局…（最长 30 秒）');
+  setProg('Desktop', 10, '读取桌面库…');
   try {
+    await tick();
     const out = await withTimeout(sh('sh ' + LB_SH + ' read 2>&1'), 30000, '读取桌面');
+    setProg('Desktop', 100, '读取完成');
     const rows = lbParseRows(out);
     if (!rows.length) {
       setStats('statsDesktop', '没读到内容 · 先点「环境自检」');
@@ -1660,17 +1724,22 @@ async function lbRead() {
     setStats('statsDesktop', '读取失败：' + ((e && e.message) || e) + ' · 可再点「读取当前桌面」重试');
     log('[失败] 读取桌面：' + ((e && e.message) || e));
   }
+  hideProgSoon('Desktop');
   busy.lb = false;
 }
 
 async function lbPreview() {
   if (!lbRows) { toast('先点「读取当前桌面」'); setStats('statsDesktop', '先点「读取当前桌面」读取布局'); return; }
+  setProg('Desktop', 20, '生成方案…');
+  await tick();
   if (lbMode === 'newonly') {
     lbPlan = lbBuildPlanNewOnly(lbRows);
     lbPlan.cats = [{ label: '新应用归位', count: lbPlan.moved }];
     lbRenderPlan();
     setStats('statsDesktop', '方案 · ' + lbDiffText(lbPlan) + ' · 现有图标和文件夹位置一律不动');
     log('方案已生成：' + lbDiffText(lbPlan) + (lbPlan.added.length ? ' / ' + lbPlan.added.slice(0, 10).join(' ') : ''));
+    setProg('Desktop', 100, '方案已生成');
+    hideProgSoon('Desktop');
     return;
   }
   const fromDefault = lbMode === 'learned' && lbDefault && lbDefault.folders && lbDefault.folders.length;
@@ -1687,6 +1756,8 @@ async function lbPreview() {
     lbPlan.moved + ' · 桌面留 ' + lbPlan.rootLeft + ' · ' + lbPlan.pages + ' 屏 · ' + lbPlan.source);
   log('方案已生成：来源 ' + lbPlan.source + ' / 文件夹 ' + lbPlan.folders + ' / 归入 ' + lbPlan.moved +
     ' / 桌面残留 ' + lbPlan.rootLeft + ' / 原文件夹 ' + lbPlan.oldFolders);
+  setProg('Desktop', 100, '方案已生成');
+  hideProgSoon('Desktop');
 }
 
 async function lbWriteSql(sql) {
@@ -1694,6 +1765,8 @@ async function lbWriteSql(sql) {
   const step = 150;
   await sh('rm -f /data/local/tmp/wf_plan.sql');
   for (let i = 0; i < lines.length; i += step) {
+    setProg('Desktop', 5 + (i / lines.length) * 55, `写入方案 SQL ${Math.min(i + step, lines.length)}/${lines.length} 行`);
+    await tick();
     const part = lines.slice(i, i + step).join('\n');
     const op = i === 0 ? '>' : '>>';
     const out = (await shRaw('cat ' + op + ' /data/local/tmp/wf_plan.sql <<\'WFSQL\'\n' + part + '\nWFSQL')).stdout || '';
@@ -1719,13 +1792,19 @@ async function lbApply() {
   if (busy.lb) { toast('正在执行，请稍等'); return; }
   busy.lb = true;
   setStats('statsDesktop', '正在写入…停桌面进程 + 写库（约 5–20 秒）');
+  setProg('Desktop', 3, '准备写入桌面库');
   try {
+    await tick();
     await lbWriteSql(lbPlan.sql);
+    setProg('Desktop', 65, '停桌面进程 + 写库…');
+    await tick();
     const out = await withTimeout(sh('sh ' + LB_SH + ' apply /data/local/tmp/wf_plan.sql 2>&1'), 90000, '写入桌面库');
     log((out || '').trim());
     if (/^OK /m.test(out || '')) {
+      setProg('Desktop', 88, '校验结果…');
       const expectFolders = lbMode === 'newonly' ? null : lbPlan.folders;
       await lbVerify(expectFolders);
+      setProg('Desktop', 100, '已写入');
       setStats('statsDesktop', '已写入 · 按 Home 键回桌面看效果；若还是旧布局，再点一次「应用整理」（首次常被残留进程回写）');
       toast('已写入，回桌面看效果');
       lbRows = null; lbPlan = null;
@@ -1737,6 +1816,7 @@ async function lbApply() {
     setStats('statsDesktop', '写入失败：' + ((e && e.message) || e) + ' · 原库已自动备份，可「回滚上次」');
     log('[失败] 写入桌面库：' + ((e && e.message) || e));
   }
+  hideProgSoon('Desktop', 1200);
   busy.lb = false;
 }
 
@@ -1754,15 +1834,19 @@ async function lbRollback() {
   $('btnLbRollback').textContent = '回滚上次';
   busy.lb = true;
   setStats('statsDesktop', '正在回滚…');
+  setProg('Desktop', 15, '还原最近备份…');
   try {
+    await tick();
     const out = await withTimeout(sh('sh ' + LB_SH + ' rollback 2>&1'), 60000, '回滚桌面库');
     log((out || '').trim());
+    setProg('Desktop', 100, '已回滚');
     setStats('statsDesktop', /^OK /m.test(out || '') ? '已回滚到最近备份 · 按 Home 键看桌面' : '回滚没成功 · 看日志');
     lbRows = null; lbPlan = null;
     $('desktopList').innerHTML = '';
   } catch (e) {
     setStats('statsDesktop', '回滚失败：' + ((e && e.message) || e));
   }
+  hideProgSoon('Desktop');
   busy.lb = false;
 }
 
@@ -2049,6 +2133,14 @@ async function probeBridge() {
   const chk = await sh('sh ' + LB_SH + ' check 2>&1');
   log(String(chk || '').trim());
   log('模块目录：' + String(await sh('ls ' + MOD_DIR + '/scripts')).trim().replace(/\n/g, ' '));
+  if (apps.length) {
+    const miss = apps.filter((a) => !iconCache.get(a.pkg)).slice(0, 3).map((a) => a.pkg);
+    if (miss.length) {
+      const m = await sh('sh ' + MOD_DIR + '/scripts/icons.sh ' + miss.join(' '));
+      log('—— 图标诊断（包名 / 图标文件 / 字节）——');
+      log(String(m || '').trim() || '（元信息为空）');
+    }
+  }
   setStats('statsFreeze', '诊断完成（结果在下面日志）');
 }
 

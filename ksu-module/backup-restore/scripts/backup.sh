@@ -6,7 +6,7 @@
 # 落点: /storage/emulated/0/backup/<stamp>/<pkg>/  （APK + user/user_de/AndroidData 三类 tar.gz + meta.json）
 # 压缩：tar 流 | gzip -1（实测 121MB 数据 5s -> 2s，体积 +6%；tar 失败时因 pipefail 不会生成半截包）
 export PATH=/system/bin:/system/xbin:/vendor/bin
-set -o pipefail 2>/dev/null
+set -o pipefail 2>/dev/null || true
 
 STAMP="$1"; shift
 BKROOT="/storage/emulated/0/backup"
@@ -43,6 +43,9 @@ for PKG in "$@"; do
     fi
   done
 
+  # 打包前先停应用：运行中打包会把 sqlite/SharedPreferences 拷贝成半状态，恢复后一开就闪退
+  am force-stop "$PKG" 2>/dev/null
+
   # 三类私有数据（空目录/无文件则跳过；WF_NODATA=1 时整体跳过）
   DUSER=""; DUDE=""; DDATA=""
   if [ "$WF_NODATA" != "1" ]; then
@@ -59,13 +62,23 @@ for PKG in "$@"; do
 
   # 元信息
   PKGINFO=$(dumpsys package "$PKG" 2>/dev/null)
+  # 运行时/安装权限（重装后系统会回落到默认拒绝，恢复时要补回，否则很多应用启动即崩）
+  PERMS=$(echo "$PKGINFO" | grep -oE '[a-zA-Z0-9_.]+\.permission\.[A-Z0-9_]+: granted=true' | sed 's/: granted=true//' | sort -u)
+  if [ -n "$PERMS" ]; then
+    echo "$PERMS" > "$D/perms.txt"
+    PN=$(echo "$PERMS" | wc -l)
+  else
+    rm -f "$D/perms.txt"
+    PN=0
+  fi
   VC=$(echo "$PKGINFO" | grep -m1 versionCode= | sed 's/.*versionCode=\([0-9]*\).*/\1/')
   VN=$(echo "$PKGINFO" | grep -m1 versionName= | sed 's/.*versionName=\([^ ]*\).*/\1/')
   [ -z "$VC" ] && VC=0
   [ -z "$VN" ] && VN=""
-  printf '{"pkg":"%s","versionCode":%s,"versionName":"%s"}\n' "$PKG" "$VC" "$VN" > "$D/meta.json"
+  PERMS_JSON=$(echo "$PERMS" | awk 'NF{printf "%s\"%s\"", sep, $1; sep=","}')
+  printf '{"pkg":"%s","versionCode":%s,"versionName":"%s","perms":[%s]}\n' "$PKG" "$VC" "$VN" "$PERMS_JSON" > "$D/meta.json"
 
-  echo "OK $PKG apks=$APKCNT data=$DUSER,$DUDE,$DDATA"
+  echo "OK $PKG apks=$APKCNT data=$DUSER,$DUDE,$DDATA perms=$PN"
 done
 
 echo "BACKUP_DONE $BK"
