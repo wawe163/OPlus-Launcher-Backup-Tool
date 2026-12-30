@@ -4,7 +4,7 @@
 
 > 本项目按 **GPL-3.0-or-later** 协议开源，修改与再分发须同样开源并保留版权声明。详见 [LICENSE](LICENSE)。
 
-**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.4.zip`
+**作者：weiwei牛**　·　PC 端说明：[使用说明.md](使用说明.md)　·　手机端刷入包：`ksu-module/backup-restore-v1.4.5.zip`
 
 ---
 
@@ -68,7 +68,7 @@
 3. 顶部确认「设备: 已连接」「Root: 已获取」后，在对应页签操作。详见 [使用说明.md](使用说明.md)。
 
 ### 手机端 KSU 模块
-1. 把 `ksu-module/backup-restore-v1.4.4.zip` 传到手机。
+1. 把 `ksu-module/backup-restore-v1.4.5.zip` 传到手机。
 2. KernelSU 管理器 →「模块 → 从本地安装」选择该 zip → 重启。
 3. 模块列表里打开本模块的 WebUI，即可使用冻结 / 备份 / 恢复。
 4. **装过旧模块 `weiwei.froze` 的，先卸载旧模块再重启**（否则两个 WebUI 并存）；备份数据在 `内部存储/backup`，卸载不影响。
@@ -88,7 +88,7 @@
 │  ├─ scripts/backup.sh  restore.sh  launcher.sh  icons.sh
 │  ├─ webroot/index.html  style.css  app.js
 │  └─ bin/sqlite3                # 静态 aarch64 sqlite3（16KB page 对齐，另带 sqlite3.4k 兜底）
-├─ ksu-module/backup-restore-v1.4.4.zip   # 手机端刷入包
+├─ ksu-module/backup-restore-v1.4.5.zip   # 手机端刷入包
 ├─ GitHubHosts/                  # GitHub hosts 连接小工具（独立）
 ├─ 使用说明.md
 ├─ LICENSE（GPL-3.0）
@@ -122,6 +122,12 @@ Copyright (C) 2026 weiwei牛
 ---
 
 ## 更新日志
+
+### v1.4.5（手机端模块 · 图标四级兜底 + 重取图标）
+- **图标取不到只剩字母**：旧版 `icons.sh` 直接排除 `_foreground/_background/_monochrome/anydpi` 与 round 层，遇到只带自适应图标的新版应用（如高德地图）候选项为空，于是退回字母色块。改为四级兜底：传统图标 → 自适应前景层（`*_foreground.png/webp`，叠加背景前的主体图，显示效果正常）→ 名字含 icon/launcher/logo/app_ 的任意图片 → 任意 png/webp（排除 `res/raw/`、`assets/` 与超大资源），四级都取不到才显示字母。
+- 打分规则统一：`xxxhdpi 6 / xxhdpi 5 / xhdpi 4 / hdpi 3 / mdpi 2`，>60KB 降 3 分，>400KB 直接跳过。
+- 元信息输出从三列扩到四列（`包名 \t 图片路径 \t 大小 \t 来源档位`），`get` 子命令行为不变。
+- 冻结页新增 **「重取图标」** 按钮：清空内存与 IndexedDB 图标缓存后重新批量取图，装完新版本仍显示字母时点一次即可。
 
 ### v1.4.4（手机端模块 + PC 端 · 修复恢复后闪退 + 全操作进度条 + 恢复方式）
 - **恢复后一开就闪退（核心修复）**：回写数据时把每应用目录的 SELinux 上下文（含 `s0:c<uid>,c<uid>` 这类 per-app category）先记下、解包后原样 `chcon -R` 还原。之前只做 `restorecon -RF`，会把 category 抹掉，应用随即被拒访问自己的数据目录，启动即崩

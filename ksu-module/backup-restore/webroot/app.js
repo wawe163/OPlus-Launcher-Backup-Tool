@@ -448,6 +448,16 @@ function idbPut(k, v) {
   if (!idb) return;
   try { idb.transaction('icons', 'readwrite').objectStore('icons').put(v, k); } catch (e) { }
 }
+async function idbClear() {
+  if (!idb) idb = await idbOpen();
+  if (!idb) return;
+  await new Promise((res) => {
+    try {
+      const rq = idb.transaction('icons', 'readwrite').objectStore('icons').clear();
+      rq.onsuccess = () => res(); rq.onerror = () => res();
+    } catch (e) { res(); }
+  });
+}
 
 function setIconImg(el, url) {
   el.innerHTML = '';
@@ -567,7 +577,9 @@ async function fillIcons(list) {
     const pkg = (f[0] || '').trim();
     const ent = (f[1] || '').trim();
     const size = parseInt(f[2], 10) || 0;
-    if (pkg && ent) jobs.push({ pkg, ent, size });
+    const src = (f[3] || '').trim();
+    if (pkg && ent) jobs.push({ pkg, ent, size, src });
+    else if (pkg && src === 'none') iconCache.set(pkg, '');
   });
   let got = 0;
   for (const j of jobs) {
@@ -602,6 +614,20 @@ function paintIcons() {
     const url = iconCache.get(el.dataset.pkg);
     if (url && !el.querySelector('img')) setIconImg(el, url);
   });
+}
+
+async function redoIcons() {
+  const st = lists.freeze;
+  if (!st || !st.items || !st.items.length) { toast('先点「全量重扫」读应用'); return; }
+  setProg('Freeze', 10, '正在重取图标…');
+  iconCache.clear();
+  await idbClear();
+  setProg('Freeze', 40, '重新读取图标…');
+  st.idx = 0;
+  renderFreeze();
+  setProg('Freeze', 100, '图标已重取');
+  hideProgSoon('Freeze');
+  toast('已清空图标缓存并重新取图');
 }
 
 async function retryIcons(key) {
@@ -2012,6 +2038,7 @@ $('chkAll').addEventListener('change', (e) => {
   apps.forEach((a) => { a.checked = e.target.checked; });
   refreshFreezeStats();
 });
+$('btnIconRedo').addEventListener('click', redoIcons);
 $('btnState').addEventListener('click', refreshStateOnly);
 $('btnDisable').addEventListener('click', () => applyFreeze('disable'));
 $('btnEnable').addEventListener('click', () => applyFreeze('enable'));
