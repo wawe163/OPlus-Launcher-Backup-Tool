@@ -726,7 +726,8 @@ function Start-Backup {
         [switch]$IncludeSystem,
         [int64]$Stamp = 0,
         [switch]$SkipData,
-        [switch]$ExcludeCache
+        [switch]$ExcludeCache,
+        [scriptblock]$OnProgress
     )
     if (-not (Test-DeviceOnline)) { throw '设备未连接，先接好 USB 调试' }
     if (-not (Test-Root) -and -not $SkipData) { throw '未获取 Root，无法备份私有数据（可勾选「只备份 APK」跳过数据）' }
@@ -746,8 +747,10 @@ function Start-Backup {
     Write-Log ("备份模式: {0}" -f ($mode -join ' / ')) 'head'
     $total = $Packages.Count
     $i = 0
+    if ($OnProgress) { & $OnProgress 2 }
     foreach ($pkg in $Packages) {
         $i++
+        if ($OnProgress) { & $OnProgress ([int](100 * ($i - 1) / [Math]::Max($total, 1))) }
         if (-not (Ensure-DeviceOnline)) { Write-Log "[$i/$total] $pkg 设备离线，跳过" 'err'; continue }
         $meta = Get-PackageMeta $pkg
         Write-Log ("[{0}/{1}] {2}  {3}" -f $i, $total, $meta.Name, $pkg) 'head'
@@ -768,6 +771,7 @@ function Start-Backup {
         }
     }
     Remove-Item $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($OnProgress) { & $OnProgress 100 }
     Write-Log "备份完成，目录: $DestDir" 'ok'
 }
 
@@ -1094,7 +1098,8 @@ function Start-Restore {
         [string[]]$Packages,
         [switch]$IncludeSystem,
         [switch]$RestoreData,
-        [switch]$SkipApk
+        [switch]$SkipApk,
+        [scriptblock]$OnProgress
     )
     if (-not (Test-DeviceOnline)) { throw '设备未连接，先接好 USB 调试' }
     $manifest = @(Get-BackupManifest $BackupDir)
@@ -1134,8 +1139,10 @@ function Start-Restore {
     Disable-OplusGuard
 
     $i = 0
+    if ($OnProgress) { & $OnProgress 2 }
     foreach ($row in $targets) {
         $i++
+        if ($OnProgress) { & $OnProgress ([int](100 * ($i - 1) / [Math]::Max($total, 1))) }
         if (-not (Ensure-DeviceOnline)) { Write-Log "[$i/$total] $($row.Pkg) 设备离线，跳过" 'err'; continue }
         Write-Log ("[{0}/{1}] {2}  {3}" -f $i, $total, $row.Name, $row.Pkg) 'head'
 
@@ -1143,18 +1150,29 @@ function Start-Restore {
         $curVC = if ($already) { Get-InstalledVersionCode $row.Pkg } else { $null }
         $backupVC = 0; [void][int]::TryParse([string]$row.VC, [ref]$backupVC)
 
+        # 安装结果决定能不能回写数据：装不上就写数据只会得到一个开不起来的空壳
+        $instOk = $already
         if (-not $SkipApk) {
             if (-not $already) {
-                try { Write-Log ("  APK: " + (Install-ApkRow $row $workDir)) }
-                catch { Write-Log "  APK 失败: $($_.Exception.Message)" 'err' }
+                try { $r = Install-ApkRow $row $workDir; Write-Log ("  APK: " + $r); $instOk = ($r -match 'Success') }
+                catch { Write-Log "  APK 失败: $($_.Exception.Message)" 'err'; $instOk = $false }
                 Start-Sleep -Seconds 1
             } elseif ($null -ne $curVC -and $curVC -ge $backupVC) {
                 Write-Log "  APK: 现装版本 $curVC >= 备份 $backupVC，跳过安装" 'warn'
+                $instOk = $true
             } else {
-                try { Write-Log ("  APK: 备份版本 $backupVC 高于现装 $curVC，覆盖安装") ; Write-Log ("  APK: " + (Install-ApkRow $row $workDir)) }
-                catch { Write-Log "  APK 失败: $($_.Exception.Message)" 'err' }
+                Write-Log "  APK: 备份版本 $backupVC 高于现装 $curVC，覆盖安装"
+                try { $r = Install-ApkRow $row $workDir; Write-Log ("  APK: " + $r); $instOk = ($r -match 'Success') }
+                catch { Write-Log "  APK 失败: $($_.Exception.Message)" 'err'; $instOk = $false }
                 Start-Sleep -Seconds 1
             }
+        } else {
+            # 只恢复数据：必须已安装，否则取不到 uid，写进去也是孤儿目录
+            if (-not $already) {
+                Write-Log '  跳过: 只恢复数据要求应用已安装（当前未安装）' 'warn'
+                continue
+            }
+            $instOk = $true
         }
 
         # 权限：装过 APK 或只恢复数据都要补，缺权限的 App 会启动即崩
@@ -1164,9 +1182,13 @@ function Start-Restore {
         } catch { Write-Log "  权限: 补回失败 $($_.Exception.Message)" 'warn' }
 
         if ($RestoreData) {
-            foreach ($k in 'data','user','user_de') {
-                try { Write-Log "  $k : $(Restore-DataKind $row $k $workDir)" }
-                catch { Write-Log "  $k 失败: $($_.Exception.Message)" 'err' }
+            if (-not $instOk) {
+                Write-Log '  数据: 跳过（APK 没装上，先修好安装/校验拦截再恢复数据）' 'warn'
+            } else {
+                foreach ($k in 'data','user','user_de') {
+                    try { Write-Log "  $k : $(Restore-DataKind $row $k $workDir)" }
+                    catch { Write-Log "  $k 失败: $($_.Exception.Message)" 'err' }
+                }
             }
         }
         $pkgTmp = Join-Path $workDir ($row.Pkg -replace '[^\w.]', '_')
@@ -1175,6 +1197,7 @@ function Start-Restore {
 
     Enable-OplusGuard
     Remove-Item $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($OnProgress) { & $OnProgress 100 }
     Write-Log '恢复完成。' 'ok'
 }
 
@@ -1523,8 +1546,9 @@ function Read-LauncherLayout {
 
 # 按方案整理桌面：读取真实布局 + 生成分类方案；写回前先备份，当前先 dry-run 预览
 function Start-OrganizeLauncher {
-    param([string[]]$Packages, [switch]$IncludeSystem)
+    param([string[]]$Packages, [switch]$IncludeSystem, [scriptblock]$OnProgress)
     if (-not (Test-DeviceOnline)) { throw '设备未连接，先接好 USB 调试' }
+    if ($OnProgress) { & $OnProgress 5 }
     $probe = Probe-LauncherLayout
 
     # 读取真实桌面布局（若库存在）
@@ -1627,12 +1651,14 @@ function Start-OrganizeLauncher {
     } catch {
         Write-Log "本地预览库生成失败: $($_.Exception.Message)" 'warn'
     }
+    if ($OnProgress) { & $OnProgress 100 }
 }
 
 # 真机写回：备份原库 -> 停桌面 -> 推送新库 -> 修属主/SELinux -> 重启桌面
 # 注意：写回前务必保留原库备份；该动作会改动桌面布局，需用户确认后调用。
 function Push-LauncherLayout {
-    param([string]$NewDb)
+    param([string]$NewDb, [scriptblock]$OnProgress)
+    if ($OnProgress) { & $OnProgress 5 }
     if (-not (Test-DeviceOnline)) { throw '设备未连接' }
     $remote = $script:LauncherDbPath
     $dbDir = Split-Path $remote -Parent
@@ -1645,6 +1671,7 @@ function Push-LauncherLayout {
     Invoke-Root "cp `"$remote`" /data/local/tmp/launcher.bak; chmod 666 /data/local/tmp/launcher.bak" | Out-Null
     if (-not (Pull-ToLocalFile '/data/local/tmp/launcher.bak' $backup)) { throw '原布局库备份失败（未拉取到文件）' }
     Write-Log "原布局库已备份: $backup" 'ok'
+    if ($OnProgress) { & $OnProgress 25 }
 
     # 2. 强停桌面：force-stop 后 kill -9，并轮询等待进程彻底退出（残留进程会把旧布局内存回写，导致首次图标分散）
     Invoke-Root "am force-stop $script:LauncherPkg" | Out-Null
@@ -1656,6 +1683,7 @@ function Push-LauncherLayout {
         Invoke-Root "kill -9 $lp" | Out-Null
     }
 
+    if ($OnProgress) { & $OnProgress 45 }
     # 3. 推送新库；先清掉旧库的 WAL/SHM/journal，避免残留事务重放覆盖
     $bak = "$remote.bak$stamp"
     Invoke-Root "cp `"$remote`" `"$bak`"" | Out-Null
@@ -1663,6 +1691,7 @@ function Push-LauncherLayout {
     [void](& $script:Adb push $NewDb /data/local/tmp/launcher_new.db 2>&1)
     Invoke-Root "cp /data/local/tmp/launcher_new.db `"$remote`"; rm -f /data/local/tmp/launcher_new.db" | Out-Null
 
+    if ($OnProgress) { & $OnProgress 65 }
     # 4. 属主 + SELinux 标签 + 权限
     $uidOut = Invoke-Root "stat -c %u /data/user_de/0/$script:LauncherPkg"
     $uid = if ($uidOut -match '(\d+)') { $Matches[1] } else { Get-PkgUid $script:LauncherPkg }
@@ -1674,6 +1703,7 @@ function Push-LauncherLayout {
     Invoke-Root "am start -n $script:LauncherPkg/com.android.launcher.Launcher" | Out-Null
     Start-Sleep -Milliseconds 1500
 
+    if ($OnProgress) { & $OnProgress 85 }
     # 6. 回拉校验文件夹数；少于预期则提示首次可能未刷新（残留进程旧布局回写），可再点一次写回
     $pyScript = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\lib\launcher_db.py'))
     $expFolders = $null
@@ -1692,6 +1722,7 @@ function Push-LauncherLayout {
     } else {
         Write-Log '桌面已重启，布局写回完成。' 'ok'
     }
+    if ($OnProgress) { & $OnProgress 100 }
 }
 
 # 布局库备份目录（与 Push-LauncherLayout 同源）

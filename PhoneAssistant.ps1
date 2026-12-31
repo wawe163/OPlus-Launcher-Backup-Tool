@@ -490,6 +490,16 @@ $bar = New-Object System.Windows.Forms.ProgressBar
 $bar.Location = New-Object System.Drawing.Point(12, 628)
 $bar.Size = New-Object System.Drawing.Size(908, 16)
 $form.Controls.Add($bar)
+# 进度条控制：-1 = 不确定进度（Marquee），0-100 = 确定进度
+function Set-Bar {
+    param([int]$Percent)
+    if ($null -eq $bar) { return }
+    if ($Percent -lt 0) { $bar.Style = 'Marquee'; return }
+    if ($Percent -gt 100) { $Percent = 100 }
+    if ($bar.Style -ne 'Blocks') { $bar.Style = 'Blocks' }
+    $bar.Value = $Percent
+    [System.Windows.Forms.Application]::DoEvents()
+}
 
 # ---------- 设备状态刷新 ----------
 function Refresh-DeviceState {
@@ -649,7 +659,8 @@ $btnBackup.Add_Click({
     $onlyApk = $chkBkOnlyApk.Checked
     $noCache = $chkBkExcludeCache.Checked
     Invoke-Background {
-        Start-Backup -DestDir $dir -Packages $selected -IncludeSystem:$chkBkSystem.Checked -SkipData:$onlyApk -ExcludeCache:$noCache
+        Set-Bar 0
+        Start-Backup -DestDir $dir -Packages $selected -IncludeSystem:$chkBkSystem.Checked -SkipData:$onlyApk -ExcludeCache:$noCache -OnProgress { param($p) Set-Bar $p }
         Update-BackupColumns $dir
     }
 })
@@ -774,25 +785,26 @@ $btnRestore.Add_Click({
         '确认恢复', 'OKCancel', 'Warning')
     if ($r -ne [System.Windows.Forms.DialogResult]::OK) { return }
     Invoke-Background {
-        Start-Restore -BackupDir $dir -Packages $pkgs -IncludeSystem:$chkRsSystem.Checked -RestoreData:($mode -ne 1) -SkipApk:$dataOnly
+        Set-Bar 0
+        Start-Restore -BackupDir $dir -Packages $pkgs -IncludeSystem:$chkRsSystem.Checked -RestoreData:($mode -ne 1) -SkipApk:$dataOnly -OnProgress { param($p) Set-Bar $p }
     }
 })
 
 # ---------- 桌面整理 ----------
 $btnLaPlan.Add_Click({
-    Invoke-Background { Start-OrganizeLauncher }
+    Invoke-Background { Set-Bar 0; Start-OrganizeLauncher -OnProgress { param($p) Set-Bar $p } }
 })
 $btnLaWrite.Add_Click({
     if (-not $script:LastPlanDb -or -not (Test-Path -LiteralPath $script:LastPlanDb)) {
         [System.Windows.Forms.MessageBox]::Show('请先点「生成并预览分组」生成预览库。') | Out-Null
-        Invoke-Background { Start-OrganizeLauncher }
+        Invoke-Background { Set-Bar 0; Start-OrganizeLauncher -OnProgress { param($p) Set-Bar $p } }
         return
     }
     $r = [System.Windows.Forms.MessageBox]::Show(
         '将按当前分组方案重排桌面并重启桌面进程；原 launcher.db 会先自动备份。确认写回？',
         '确认写回桌面', 'OKCancel', 'Warning')
     if ($r -ne [System.Windows.Forms.DialogResult]::OK) { return }
-    Invoke-Background { Push-LauncherLayout $script:LastPlanDb }
+    Invoke-Background { Set-Bar 0; Push-LauncherLayout $script:LastPlanDb -OnProgress { param($p) Set-Bar $p } }
 })
 
 # 刷新布局备份下拉列表
@@ -1022,11 +1034,17 @@ $btnFreezeDisable.Add_Click({
         '确认冻结应用', 'OKCancel', 'Warning')
     if ($r -ne [System.Windows.Forms.DialogResult]::OK) { return }
     Invoke-Background {
+        Set-Bar 0
+        $n = 0
         foreach ($p in $sel) {
+            $n++
+            Set-Bar ([int](100 * ($n - 1) / [Math]::Max($sel.Count, 1)))
             $out = Disable-App $p
             Append-Log ("冻结 {0}: {1}" -f $p, $out) 'info' (Get-ActiveLogBox)
         }
         Set-FreezeLocalState $sel 'disabled'
+        Set-Bar 100
+        Append-Log ("冻结完成 {0} 个" -f $sel.Count) 'ok' (Get-ActiveLogBox)
     }
 })
 
@@ -1034,11 +1052,17 @@ $btnFreezeEnable.Add_Click({
     $sel = @(Get-CheckedFreezeApps | ForEach-Object { $_.Pkg })
     if ($sel.Count -eq 0) { [System.Windows.Forms.MessageBox]::Show('请先勾选要解冻的应用。') | Out-Null; return }
     Invoke-Background {
+        Set-Bar 0
+        $n = 0
         foreach ($p in $sel) {
+            $n++
+            Set-Bar ([int](100 * ($n - 1) / [Math]::Max($sel.Count, 1)))
             $out = Enable-App $p
             Append-Log ("解冻 {0}: {1}" -f $p, $out) 'info' (Get-ActiveLogBox)
         }
         Set-FreezeLocalState $sel 'enabled'
+        Set-Bar 100
+        Append-Log ("解冻完成 {0} 个" -f $sel.Count) 'ok' (Get-ActiveLogBox)
     }
 })
 

@@ -550,18 +550,41 @@ async function buildAllApps(prog) {
 const CHUNK = 80;
 const lists = {};
 
-async function hydrateIcons(pkgs) {
-  const need = [];
-  const seen = {};
-  for (const p of pkgs) {
-    if (!p || seen[p] || iconCache.has(p)) continue;
-    seen[p] = 1; need.push(p);
-    if (need.length >= 4) break;
-  }
-  if (!need.length) return;
-  need.forEach((p) => iconCache.set(p, ''));
-  await fillIcons(need);
-  paintIcons();
+// 图标后台泵：把「已渲染出来的行」逐个补齐，不是只补前 4 个就停
+const iconTries = {};
+const iconPump = {};
+function needIcon(p) {
+  if (!p) return false;
+  if (iconCache.get(p)) return false;
+  return (iconTries[p] || 0) < 2;
+}
+async function pumpIcons(key) {
+  if (iconPump[key]) return;
+  const st0 = lists[key];
+  if (!st0) return;
+  const mySeq = st0.seq || 1;
+  iconPump[key] = true;
+  let got = 0;
+  try {
+    for (;;) {
+      const st = lists[key];
+      if (!st || (st.seq || 1) !== mySeq) break;
+      const batch = [];
+      for (let i = 0; i < st.idx && batch.length < 5; i++) {
+        const a = st.items[i];
+        if (!a || !a.pkg || !needIcon(a.pkg) || batch.includes(a.pkg)) continue;
+        batch.push(a.pkg);
+      }
+      if (!batch.length) break;
+      batch.forEach((p) => { iconTries[p] = (iconTries[p] || 0) + 1; iconCache.set(p, ''); });
+      const n = await fillIcons(batch);
+      got += n;
+      paintIcons();
+      await tick();
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  } catch (e) { } finally { iconPump[key] = false; }
+  if (got) log('图标已补 ' + got + ' 个');
 }
 
 // 元信息一次查多个，base64 单独按需取；大图分片，避免单行回传过长被截断
@@ -621,6 +644,8 @@ async function redoIcons() {
   if (!st || !st.items || !st.items.length) { toast('先点「全量重扫」读应用'); return; }
   setProg('Freeze', 10, '正在重取图标…');
   iconCache.clear();
+  for (const k of Object.keys(iconTries)) delete iconTries[k];
+  for (const k of Object.keys(iconPump)) delete iconPump[k];
   await idbClear();
   setProg('Freeze', 40, '重新读取图标…');
   st.idx = 0;
@@ -630,25 +655,10 @@ async function redoIcons() {
   toast('已清空图标缓存并重新取图');
 }
 
-async function retryIcons(key) {
-  const st = lists[key];
-  if (!st) return;
-  const miss = [];
-  for (const a of st.items.slice(0, st.idx)) {
-    if (a && a.pkg && !iconCache.get(a.pkg)) miss.push(a.pkg);
-    if (miss.length >= 4) break;
-  }
-  for (const p of miss) {
-    if (iconCache.get(p)) continue;
-    await fillIcons([p]);
-  }
-  paintIcons();
-}
-
 function renderChunked(key, ulId, items, itemFn, iconPkgs) {
   const ul = $(ulId);
   ul.innerHTML = '';
-  lists[key] = { ul, items, idx: 0, itemFn };
+  lists[key] = { ul, items, idx: 0, itemFn, seq: ((lists[key] && lists[key].seq) || 0) + 1 };
   if (!items.length) {
     const li = document.createElement('li');
     li.className = 'empty-row';
@@ -657,7 +667,7 @@ function renderChunked(key, ulId, items, itemFn, iconPkgs) {
     return;
   }
   appendChunk(key, iconPkgs);
-  retryIcons(key);
+  pumpIcons(key);
 }
 
 function appendChunk(key, iconPkgs) {
@@ -674,7 +684,7 @@ function appendChunk(key, iconPkgs) {
   }
   st.ul.appendChild(frag);
   st.idx = end;
-  hydrateIcons(batch);
+  pumpIcons(key);
 }
 function appendMore() {
   for (const key of Object.keys(lists)) {

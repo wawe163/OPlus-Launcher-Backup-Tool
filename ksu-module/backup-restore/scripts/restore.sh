@@ -48,21 +48,26 @@ for PKG in "$@"; do
       chmod 644 "$TMPA"/*.apk 2>/dev/null
       CNT=$(ls "$TMPA"/*.apk 2>/dev/null | wc -l)
       if [ "$CNT" -eq 1 ]; then
-        echo "APK $PKG: $(pm install $FLAGS "$TMPA"/*.apk 2>&1 | tr '\n' ' ')"
+        INS=$(pm install $FLAGS "$TMPA"/*.apk 2>&1 | tr '\n' ' ')
       else
         SID=$(pm install-create $FLAGS 2>/dev/null | grep -o '\[[0-9]*\]' | tr -d '[]')
         if [ -n "$SID" ]; then
           for a in "$TMPA"/*.apk; do
             pm install-write "$SID" "$(basename "$a")" "$a" >/dev/null 2>&1
           done
-          echo "APK $PKG: $(pm install-commit "$SID" 2>&1 | tr '\n' ' ')"
+          INS=$(pm install-commit "$SID" 2>&1 | tr '\n' ' ')
         else
-          echo "APK $PKG: 会话创建失败"
+          INS="会话创建失败"
         fi
       fi
       rm -rf "$TMPA"
+      echo "APK $PKG: $INS"
+      case "$INS" in
+        *Success*) ;;
+        *) echo "FAIL $PKG 安装失败：$INS"; continue ;;
+      esac
     else
-      echo "APK $PKG: 备份内无 APK"
+      echo "APK $PKG: 备份内无 APK，仅回写数据"
     fi
 
     # 重装后运行时权限会回落到默认拒绝，按备份补回
